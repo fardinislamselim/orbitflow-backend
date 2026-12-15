@@ -62,6 +62,7 @@ const handlePrismaKnownError = (err: Prisma.PrismaClientKnownRequestError) => {
   }
 };
 
+// Normalize Zod, Prisma, JWT, AppError, and unexpected errors into OrbitFlow's API error shape
 const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   let statusCode: number = status.INTERNAL_SERVER_ERROR;
   let code: ErrorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
@@ -85,6 +86,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     code = ERROR_CODES.VALIDATION_ERROR;
     message = MESSAGES.COMMON.VALIDATION_FAILED;
   } else if (err instanceof TokenExpiredError) {
+    // Check TokenExpiredError before JsonWebTokenError since it subclasses it
     statusCode = status.UNAUTHORIZED;
     code = ERROR_CODES.TOKEN_EXPIRED;
     message = MESSAGES.AUTH.TOKEN_EXPIRED;

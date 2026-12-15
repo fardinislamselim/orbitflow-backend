@@ -1,3 +1,4 @@
+// Standardized JSON response envelope helper for all OrbitFlow controllers
 import { Response } from 'express';
 
 interface MetaData {

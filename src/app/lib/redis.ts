@@ -1,3 +1,4 @@
+// Redis client singleton (ioredis) with Winston lifecycle logging
 import Redis from 'ioredis';
 import config from '../config';
 import logger from './logger';

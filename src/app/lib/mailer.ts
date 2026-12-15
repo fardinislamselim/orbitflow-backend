@@ -1,3 +1,4 @@
+// Nodemailer SMTP transporter and transactional email helper
 import nodemailer from 'nodemailer';
 import config from '../config';
 import logger from './logger';

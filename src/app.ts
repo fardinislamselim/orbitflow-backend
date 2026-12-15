@@ -9,6 +9,7 @@ import routes from './app/routes';
 
 const app: Application = express();
 
+// Security headers and credentialed CORS for the frontend client
 app.use(helmet());
 app.use(
   cors({
@@ -16,12 +17,15 @@ app.use(
     credentials: true,
   })
 );
+// Parse JSON/URL-encoded payloads and HTTP-only cookies
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+// Mount versioned API routes
 app.use('/api/v1', routes);
 
+// 404 handler must run after all routes and before the global error handler
 app.use(notFound);
 app.use(globalErrorHandler);
 

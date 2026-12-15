@@ -1,3 +1,4 @@
+// Winston logger with colorized console output and plain-text file transports using configured timezone
 import path from 'path';
 import winston from 'winston';
 import config from '../config';

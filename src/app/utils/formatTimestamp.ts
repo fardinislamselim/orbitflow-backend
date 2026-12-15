@@ -1,3 +1,4 @@
+// Format timestamps in the configured timezone (default Asia/Dhaka) with 12-hour AM/PM clock
 import config from '../config';
 
 export const formatTimestamp = (date: Date = new Date()): string => {

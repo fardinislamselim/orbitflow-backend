@@ -1,3 +1,4 @@
+// Render colorized server, infrastructure, and endpoint summary on startup using ANSI codes
 import { formatTimestamp } from './formatTimestamp';
 
 const ANSI = {

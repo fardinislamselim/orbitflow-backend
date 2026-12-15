@@ -25,6 +25,7 @@ const moduleRoutes: IModuleRoute[] = [
   // { path: '/analytics', route: AnalyticsRoutes },
 ];
 
+// Dynamically mount all feature module routers under /api/v1
 moduleRoutes.forEach((route) => {
   router.use(route.path, route.route);
 });

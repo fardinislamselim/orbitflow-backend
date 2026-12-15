@@ -1,3 +1,4 @@
+// Operational error class carrying HTTP status, domain error code, and optional details
 import { ERROR_CODES, ErrorCode } from '../constants/errorCodes';
 
 const getDefaultErrorCode = (statusCode: number): ErrorCode => {

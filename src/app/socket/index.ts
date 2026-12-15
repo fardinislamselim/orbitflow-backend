@@ -1,3 +1,4 @@
+// Socket.IO server singleton bound to the HTTP server with credentialed CORS
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import config from '../config';

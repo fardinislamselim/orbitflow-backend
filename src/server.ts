@@ -7,10 +7,12 @@ import redis from './app/lib/redis';
 import { initSocket } from './app/socket';
 import { printStartupBanner } from './app/utils/printStartupBanner';
 
+// Attach Socket.IO to the shared HTTP server before listening
 const server = http.createServer(app);
 
 const io = initSocket(server);
 
+// Connect PostgreSQL first so the API never accepts traffic without DB readiness
 const bootstrap = async (): Promise<void> => {
   try {
     await prisma.$connect();
@@ -33,6 +35,7 @@ const bootstrap = async (): Promise<void> => {
   }
 };
 
+// Drain active HTTP connections and close Prisma/Redis clients on exit
 const gracefulShutdown = async (signal: string): Promise<void> => {
   logger.info(`${signal} received. Shutting down gracefully...`);
 

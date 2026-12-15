@@ -16,6 +16,7 @@ router.get(
     let dbStatus: 'connected' | 'disconnected' = 'disconnected';
     let responseTimeMs: number | null = null;
 
+    // Probe PostgreSQL connectivity and measure query latency
     const dbStart = performance.now();
     try {
       await prisma.$queryRaw`SELECT 1`;
@@ -25,6 +26,7 @@ router.get(
       dbStatus = 'disconnected';
     }
 
+    // Probe Redis connectivity without failing the entire health response
     let redisStatus: 'connected' | 'disconnected' = 'disconnected';
     try {
       const pong = await redis.ping();
@@ -36,6 +38,7 @@ router.get(
     }
 
     const memoryUsage = process.memoryUsage();
+    // Report 503 Service Unavailable when primary database connectivity is degraded
     const overallStatus = dbStatus === 'connected' ? 'healthy' : 'degraded';
     const statusCode =
       overallStatus === 'healthy' ? httpStatus.OK : httpStatus.SERVICE_UNAVAILABLE;

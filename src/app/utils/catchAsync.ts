@@ -1,3 +1,4 @@
+// Wrap async Express handlers to forward rejected promises to globalErrorHandler
 import { NextFunction, Request, RequestHandler, Response } from 'express';
 
 const catchAsync = (fn: RequestHandler): RequestHandler => {

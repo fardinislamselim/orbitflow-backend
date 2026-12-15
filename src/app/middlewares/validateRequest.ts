@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { ZodType } from 'zod';
 
+// Validate request body, query, params, and cookies against a Zod schema before controller execution
 const validateRequest = (schema: ZodType) => {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
