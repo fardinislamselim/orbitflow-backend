@@ -1,0 +1,29 @@
+model Label {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  color          String?  @db.VarChar(20)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  taskLabels   TaskLabel[]
+
+  @@unique([organizationId, name], name: "labels_org_name_unique", map: "labels_org_name_unique")
+  @@unique([id, organizationId], name: "labels_id_org_unique", map: "labels_id_org_unique")
+  @@map("labels")
+}
+
+model TaskLabel {
+  taskId         String   @map("task_id") @db.Uuid
+  labelId        String   @map("label_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  task         Task         @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  label        Label        @relation(fields: [labelId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([labelId], map: "task_labels_label_id_idx")
+  @@map("task_labels")
+}
