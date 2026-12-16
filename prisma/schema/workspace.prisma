@@ -1,0 +1,18 @@
+model Workspace {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  name           String        @db.VarChar(150)
+  type           WorkspaceType @default(INTERNAL)
+  description    String?       @db.Text
+  settings       Json          @default("{}") @db.JsonB
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitations  Invitation[]
+  projects     Project[]
+
+  @@unique([id, organizationId], name: "workspaces_id_org_unique", map: "workspaces_id_org_unique")
+  @@index([organizationId, type], map: "workspaces_org_type_idx")
+  @@map("workspaces")
+}

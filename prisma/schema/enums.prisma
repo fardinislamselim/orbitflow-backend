@@ -1,0 +1,148 @@
+enum PlatformRole {
+  SUPER_ADMIN
+  USER
+
+  @@map("platform_role")
+}
+
+enum OrganizationRole {
+  ORG_ADMIN
+  PROJECT_MANAGER
+  TEAM_MEMBER
+  CLIENT_APPROVER
+  CLIENT_VIEWER
+
+  @@map("organization_role")
+}
+
+enum MemberStatus {
+  ACTIVE
+  SUSPENDED
+  REMOVED
+
+  @@map("member_status")
+}
+
+enum InvitationType {
+  MEMBER
+  CLIENT
+
+  @@map("invitation_type")
+}
+
+enum WorkspaceType {
+  INTERNAL
+  CLIENT
+
+  @@map("workspace_type")
+}
+
+enum PlanTier {
+  FREE
+  PRO
+
+  @@map("plan_tier")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+  TRIALING
+
+  @@map("subscription_status")
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELED
+
+  @@map("project_status")
+}
+
+enum ProjectRole {
+  PROJECT_MANAGER
+  MEMBER
+  CLIENT_APPROVER
+  CLIENT_VIEWER
+
+  @@map("project_role")
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  INTERNAL_REVIEW
+  CLIENT_REVIEW
+  DONE
+
+  @@map("task_status")
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@map("task_priority")
+}
+
+enum DependencyType {
+  FINISH_TO_START
+  START_TO_START
+  FINISH_TO_FINISH
+  START_TO_FINISH
+
+  @@map("dependency_type")
+}
+
+enum DeliverableStatus {
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  CHANGES_REQUESTED
+
+  @@map("deliverable_status")
+}
+
+enum ApprovalStatus {
+  APPROVED
+  CHANGES_REQUESTED
+
+  @@map("approval_status")
+}
+
+enum CommentVisibility {
+  INTERNAL
+  CLIENT_VISIBLE
+
+  @@map("comment_visibility")
+}
+
+enum ActivityVisibility {
+  INTERNAL
+  CLIENT_VISIBLE
+
+  @@map("activity_visibility")
+}
+
+enum AutomationRunStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+
+  @@map("automation_run_status")
+}
+
+enum AuthProvider {
+  CREDENTIALS
+  GOOGLE
+
+  @@map("auth_providers")
+}

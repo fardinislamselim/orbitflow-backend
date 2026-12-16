@@ -2,11 +2,12 @@ import { ErrorRequestHandler } from 'express';
 import status from 'http-status';
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 import { ZodError } from 'zod';
-import { Prisma } from '../../generated/prisma/client';
 import config from '../config';
 import { ERROR_CODES, ErrorCode, MESSAGES } from '../constants';
 import logger from '../lib/logger';
 import AppError from '../utils/AppError';
+import { Prisma } from '@/generated/prisma/client';
+
 
 interface ValidationDetail {
   field: string;

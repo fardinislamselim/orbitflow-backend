@@ -1,0 +1,22 @@
+model Attachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  taskId         String?  @map("task_id") @db.Uuid
+  commentId      String?  @map("comment_id") @db.Uuid
+  uploadedBy     String   @map("uploaded_by") @db.Uuid
+  fileName       String   @map("file_name") @db.VarChar(255)
+  fileUrl        String   @map("file_url") @db.Text
+  publicId       String?  @map("public_id") @db.VarChar(255)
+  mimeType       String?  @map("mime_type") @db.VarChar(100)
+  size           BigInt?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  comment      Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  uploader     User         @relation("AttachmentUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@index([taskId], map: "attachments_task_id_idx")
+  @@index([commentId], map: "attachments_comment_id_idx")
+  @@map("attachments")
+}

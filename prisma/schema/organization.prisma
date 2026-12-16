@@ -1,0 +1,49 @@
+model Organization {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(150)
+  logo        String?  @db.Text
+  description String?  @db.Text
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  creator         User                 @relation("OrganizationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  members         OrganizationMember[]
+  workspaces      Workspace[]
+  invitations     Invitation[]
+  subscription    Subscription?
+  projects        Project[]
+  tasks           Task[]
+  labels          Label[]
+  taskLabels      TaskLabel[]
+  deliverables    Deliverable[]
+  clientUpdates   ClientUpdate[]
+  comments        Comment[]
+  commentMentions CommentMention[]
+  attachments     Attachment[]
+  automationRules AutomationRule[]
+  automationRuns  AutomationRun[]
+  activityLogs    ActivityLog[]
+  notifications   Notification[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(TEAM_MEMBER)
+  status         MemberStatus     @default(ACTIVE)
+  joinedAt       DateTime         @default(now()) @map("joined_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId], map: "organization_members_org_user_unique")
+  @@index([userId], map: "organization_members_user_id_idx")
+  @@index([organizationId, role], map: "organization_members_org_role_idx")
+  @@map("organization_members")
+}
