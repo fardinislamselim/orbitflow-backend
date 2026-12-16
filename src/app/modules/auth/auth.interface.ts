@@ -1,0 +1,65 @@
+import { PlatformRole } from '@/generated/prisma/enums';
+
+export interface IRegister {
+  name: string;
+  email: string;
+  password: string;
+}
+
+// Shape stored in Redis during registration, reused after OTP verification
+export interface IPendingRegistration {
+  name: string;
+  email: string;
+  password: string;
+  avatar: string | null;
+  role: PlatformRole;
+}
+
+export interface IVerifyEmail {
+  email: string;
+  otp: string;
+}
+
+export interface ILogin {
+  email: string;
+  password: string;
+}
+
+// Minimal claims embedded in both access and refresh JWTs
+export interface IJwtPayload {
+  userId: string;
+  email: string;
+  name: string;
+  role: PlatformRole;
+}
+
+export interface IForgotPassword {
+  email: string;
+}
+
+export interface IVerifyResetOtp {
+  email: string;
+  otp: string;
+}
+
+export interface IResetPassword {
+  email: string;
+  password: string;
+  confirmPassword: string;
+}
+
+// Stored in Redis while the password reset flow is in progress
+export interface IResetSession {
+  userId: string;
+  email: string;
+}
+
+export interface IUpdatePassword {
+  oldPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export interface IUpdateMe {
+  name?: string;
+}
