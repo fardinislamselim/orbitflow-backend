@@ -1,4 +1,4 @@
-import type { OrganizationRole } from "../../../generated/prisma/client";
+import type { OrganizationRole } from "@/generated/prisma/client";
 
 export interface CreateOrganizationInput {
 	name: string;

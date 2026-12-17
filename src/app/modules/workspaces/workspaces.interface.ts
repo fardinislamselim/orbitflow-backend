@@ -1,4 +1,4 @@
-import type { WorkspaceType } from "../../../generated/prisma/client";
+import type { WorkspaceType } from "@/generated/prisma/client";
 
 interface CreateWorkspaceBaseInput {
 	organizationId: string;
@@ -16,7 +16,8 @@ export interface CreateClientWorkspaceInput extends CreateWorkspaceBaseInput {
 }
 
 export type CreateWorkspaceInput =
-	CreateInternalWorkspaceInput | CreateClientWorkspaceInput;
+	| CreateInternalWorkspaceInput
+	| CreateClientWorkspaceInput;
 
 export interface UpdateWorkspaceInput {
 	name?: string;

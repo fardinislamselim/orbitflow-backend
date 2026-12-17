@@ -415,6 +415,17 @@
           }
         },
         {
+          "name": "Remove Workspace Member",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["workspaces", "{{workspaceId}}", "members", "{{userId}}"]
+            }
+          }
+        },
+        {
           "name": "Assign Workspace Client",
           "request": {
             "method": "POST",
@@ -427,6 +438,17 @@
               "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients",
               "host": ["{{baseUrl}}"],
               "path": ["workspaces", "{{workspaceId}}", "clients"]
+            }
+          }
+        },
+        {
+          "name": "Remove Workspace Client",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["workspaces", "{{workspaceId}}", "clients", "{{userId}}"]
             }
           }
         }

@@ -3,35 +3,39 @@ import {
 	MemberStatus,
 	OrganizationRole,
 	Prisma,
-} from "../../../generated/prisma/client";
-import { ERROR_CODES, MESSAGES } from "../../constants";
-import prisma from "../../lib/prisma";
-import AppError from "../../utils/AppError";
+} from "@/generated/prisma/client";
+import { ERROR_CODES, MESSAGES } from "@/app/constants";
+import logger from "@/app/lib/logger";
+import { sendEmail } from "@/app/lib/mailer";
+import prisma from "@/app/lib/prisma";
+import AppError from "@/app/utils/AppError";
+import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type {
 	CreateOrganizationInput,
 	UpdateOrganizationInput,
-} from "./interface";
+} from "./organizations.interface";
 
 const organizationSelect = {
 	id: true,
 	name: true,
-	slug: true,
 	logo: true,
 	description: true,
-	createdById: true,
+	createdBy: true,
 	createdAt: true,
 	updatedAt: true,
 } satisfies Prisma.OrganizationSelect;
 
-const toSlug = (name: string): string => {
-	const slug = name
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "");
-
-	return slug || "organization";
+// Non-blocking notification helper so SMTP issues never fail membership mutations
+const notifyMemberSafely = async (
+	email: string,
+	subject: string,
+	html: string,
+): Promise<void> => {
+	try {
+		await sendEmail(email, subject, html);
+	} catch (error) {
+		logger.warn(`Failed to send organization notification to ${email}:`, error);
+	}
 };
 
 export const assertOrganizationAdmin = async (
@@ -95,43 +99,32 @@ const runMembershipTransaction = async <T>(
 export const createOrganization = async (
 	input: CreateOrganizationInput,
 	userId: string,
+	logoBuffer?: Buffer,
 ) => {
-	const baseSlug = toSlug(input.name);
-
-	for (let suffix = 1; suffix <= 100; suffix += 1) {
-		const slug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
-		try {
-			return await prisma.organization.create({
-				data: {
-					...input,
-					slug,
-					createdById: userId,
-					members: {
-						create: {
-							userId,
-							role: OrganizationRole.ORG_ADMIN,
-							status: MemberStatus.ACTIVE,
-						},
-					},
-				},
-				select: organizationSelect,
-			});
-		} catch (error) {
-			if (
-				error instanceof Prisma.PrismaClientKnownRequestError &&
-				error.code === "P2002"
-			) {
-				continue;
-			}
-			throw error;
-		}
+	let logoUrl = input.logo ?? null;
+	if (logoBuffer) {
+		const uploaded = await uploadCloudinary(logoBuffer);
+		logoUrl = uploaded.secure_url;
 	}
 
-	throw new AppError(
-		httpStatus.CONFLICT,
-		"Could not generate a unique organization slug.",
-		ERROR_CODES.DUPLICATE_ENTRY,
-	);
+	return prisma.$transaction(async (tx) => {
+		return tx.organization.create({
+			data: {
+				name: input.name,
+				description: input.description,
+				logo: logoUrl,
+				createdBy: userId,
+				members: {
+					create: {
+						userId,
+						role: OrganizationRole.ORG_ADMIN,
+						status: MemberStatus.ACTIVE,
+					},
+				},
+			},
+			select: organizationSelect,
+		});
+	});
 };
 
 export const getMyOrganizations = async (userId: string) => {
@@ -144,14 +137,15 @@ export const getMyOrganizations = async (userId: string) => {
 			...organizationSelect,
 			members: {
 				where: { userId, status: MemberStatus.ACTIVE },
-				select: { role: true },
+				select: { role: true, status: true, joinedAt: true },
 			},
 		},
 	});
 
 	return organizations.map(({ members, ...organization }) => ({
 		...organization,
-		role: members[0].role,
+		role: members[0]?.role,
+		membership: members[0],
 	}));
 };
 
@@ -159,12 +153,33 @@ export const updateOrganization = async (
 	organizationId: string,
 	userId: string,
 	input: UpdateOrganizationInput,
+	logoBuffer?: Buffer,
 ) => {
 	await assertOrganizationAdmin(organizationId, userId);
 
+	let logoUrl = input.logo;
+	if (logoBuffer) {
+		const uploaded = await uploadCloudinary(logoBuffer);
+		logoUrl = uploaded.secure_url;
+	}
+
+	const data: Prisma.OrganizationUpdateInput = {
+		...(input.name !== undefined && { name: input.name }),
+		...(input.description !== undefined && { description: input.description }),
+		...(logoUrl !== undefined && { logo: logoUrl }),
+	};
+
+	if (Object.keys(data).length === 0) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"At least one organization field or logo must be provided.",
+			ERROR_CODES.VALIDATION_ERROR,
+		);
+	}
+
 	return prisma.organization.update({
 		where: { id: organizationId },
-		data: input,
+		data,
 		select: organizationSelect,
 	});
 };
@@ -174,11 +189,11 @@ export const updateMemberRole = async (
 	actingUserId: string,
 	targetUserId: string,
 	role: OrganizationRole,
-) =>
-	runMembershipTransaction(async (tx) => {
+) => {
+	const updated = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
-			select: { id: true },
+			select: { id: true, name: true },
 		});
 		if (!organization) {
 			throw new AppError(
@@ -213,7 +228,11 @@ export const updateMemberRole = async (
 			where: {
 				organizationId_userId: { organizationId, userId: targetUserId },
 			},
-			select: { role: true, status: true },
+			select: {
+				role: true,
+				status: true,
+				user: { select: { email: true, name: true } },
+			},
 		});
 		if (!targetMember) {
 			throw new AppError(
@@ -223,6 +242,7 @@ export const updateMemberRole = async (
 			);
 		}
 
+		// Prevent demoting the last active ORG_ADMIN
 		if (
 			targetMember.status === MemberStatus.ACTIVE &&
 			targetMember.role === OrganizationRole.ORG_ADMIN &&
@@ -244,7 +264,7 @@ export const updateMemberRole = async (
 			}
 		}
 
-		return tx.organizationMember.update({
+		const membership = await tx.organizationMember.update({
 			where: {
 				organizationId_userId: { organizationId, userId: targetUserId },
 			},
@@ -259,17 +279,32 @@ export const updateMemberRole = async (
 				updatedAt: true,
 			},
 		});
+
+		return {
+			membership,
+			organizationName: organization.name,
+			targetUser: targetMember.user,
+		};
 	});
+
+	await notifyMemberSafely(
+		updated.targetUser.email,
+		`Your role in ${updated.organizationName} was updated`,
+		`<p>Hello ${updated.targetUser.name},</p><p>Your role in <strong>${updated.organizationName}</strong> has been updated to <strong>${role}</strong>.</p>`,
+	);
+
+	return updated.membership;
+};
 
 export const removeOrganizationMember = async (
 	organizationId: string,
 	actingUserId: string,
 	targetUserId: string,
-) =>
-	runMembershipTransaction(async (tx) => {
+) => {
+	const removed = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
-			select: { id: true },
+			select: { id: true, name: true },
 		});
 		if (!organization) {
 			throw new AppError(
@@ -304,7 +339,11 @@ export const removeOrganizationMember = async (
 			where: {
 				organizationId_userId: { organizationId, userId: targetUserId },
 			},
-			select: { role: true, status: true },
+			select: {
+				role: true,
+				status: true,
+				user: { select: { email: true, name: true } },
+			},
 		});
 		if (!targetMember) {
 			throw new AppError(
@@ -314,6 +353,7 @@ export const removeOrganizationMember = async (
 			);
 		}
 
+		// Prevent removing the last active ORG_ADMIN
 		if (
 			targetMember.status === MemberStatus.ACTIVE &&
 			targetMember.role === OrganizationRole.ORG_ADMIN
@@ -334,7 +374,7 @@ export const removeOrganizationMember = async (
 			}
 		}
 
-		return tx.organizationMember.delete({
+		const membership = await tx.organizationMember.delete({
 			where: {
 				organizationId_userId: { organizationId, userId: targetUserId },
 			},
@@ -349,4 +389,27 @@ export const removeOrganizationMember = async (
 				updatedAt: true,
 			},
 		});
+
+		return {
+			membership,
+			organizationName: organization.name,
+			targetUser: targetMember.user,
+		};
 	});
+
+	await notifyMemberSafely(
+		removed.targetUser.email,
+		`Removed from ${removed.organizationName}`,
+		`<p>Hello ${removed.targetUser.name},</p><p>You have been removed from <strong>${removed.organizationName}</strong>.</p>`,
+	);
+
+	return removed.membership;
+};
+
+export const organizationsServices = {
+	createOrganization,
+	getMyOrganizations,
+	updateOrganization,
+	updateMemberRole,
+	removeOrganizationMember,
+};

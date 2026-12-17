@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-	createOrganizationSchema,
-	memberRoleSchema,
-	updateOrganizationSchema,
-} from "./validation";
+	createOrganizationBodySchema as createOrganizationSchema,
+	memberRoleBodySchema as memberRoleSchema,
+	updateOrganizationBodySchema as updateOrganizationSchema,
+} from "./organizations.validation";
 
 describe("organization validation", () => {
 	it("trims names and accepts nullable optional organization fields", () => {

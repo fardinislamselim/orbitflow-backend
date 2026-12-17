@@ -777,12 +777,29 @@ paths:
   /organizations:
     post:
       tags: [Organizations]
-      summary: Create a new organization
+      summary: Create a new organization (supports multipart/form-data logo upload)
       security:
         - bearerAuth: []
       requestBody:
         required: true
         content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                  example: DevForge Studio
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                logo:
+                  type: string
+                  format: binary
           application/json:
             schema:
               $ref: '#/components/schemas/CreateOrganizationRequest'
@@ -817,7 +834,7 @@ paths:
   /organizations/{organizationId}:
     patch:
       tags: [Organizations]
-      summary: Update an organization
+      summary: Update an organization (supports multipart/form-data logo upload)
       security:
         - bearerAuth: []
       parameters:
@@ -829,6 +846,21 @@ paths:
       requestBody:
         required: true
         content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                logo:
+                  type: string
+                  format: binary
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateOrganizationRequest'
@@ -1036,6 +1068,39 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /workspaces/{workspaceId}/members/{userId}:
+    delete:
+      tags: [Workspaces]
+      summary: Remove a member from an internal workspace
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member removed from workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /workspaces/{workspaceId}/clients:
     post:
       tags: [Workspaces]
@@ -1066,6 +1131,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /workspaces/{workspaceId}/clients/{userId}:
+    delete:
+      tags: [Workspaces]
+      summary: Remove a client user from a client workspace
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Client removed from workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /projects:
     post:

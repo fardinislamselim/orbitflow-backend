@@ -3,9 +3,9 @@ import { WorkspaceType } from "../../../generated/prisma/client";
 
 const workspaceNameSchema = z.string().trim().min(1).max(150);
 const workspaceDescriptionSchema = z.string().trim().nullable().optional();
-const organizationIdSchema = z.string().min(1);
+const organizationIdSchema = z.string().uuid();
 
-export const createWorkspaceSchema = z.discriminatedUnion("type", [
+export const createWorkspaceBodySchema = z.discriminatedUnion("type", [
 	z
 		.object({
 			organizationId: organizationIdSchema,
@@ -25,7 +25,7 @@ export const createWorkspaceSchema = z.discriminatedUnion("type", [
 		.strict(),
 ]);
 
-export const updateWorkspaceSchema = z
+export const updateWorkspaceBodySchema = z
 	.object({
 		name: workspaceNameSchema.optional(),
 		description: workspaceDescriptionSchema,
@@ -44,6 +44,41 @@ export const workspaceParamsSchema = z.object({
 	workspaceId: z.string().uuid(),
 });
 
-export const assignWorkspaceUserSchema = z.object({
-	userId: z.string().min(1),
+export const workspaceUserParamsSchema = workspaceParamsSchema.extend({
+	userId: z.string().uuid(),
 });
+
+export const assignWorkspaceUserBodySchema = z.object({
+	userId: z.string().uuid(),
+});
+
+// Request-level schemas for validateRequest middleware
+export const createWorkspaceSchema = z.object({
+	body: createWorkspaceBodySchema,
+});
+
+export const listWorkspacesSchema = z.object({
+	query: listWorkspacesQuerySchema,
+});
+
+export const updateWorkspaceSchema = z.object({
+	params: workspaceParamsSchema,
+	body: updateWorkspaceBodySchema,
+});
+
+export const assignWorkspaceUserSchema = z.object({
+	params: workspaceParamsSchema,
+	body: assignWorkspaceUserBodySchema,
+});
+
+export const removeWorkspaceUserSchema = z.object({
+	params: workspaceUserParamsSchema,
+});
+
+export const workspacesValidations = {
+	createWorkspaceSchema,
+	listWorkspacesSchema,
+	updateWorkspaceSchema,
+	assignWorkspaceUserSchema,
+	removeWorkspaceUserSchema,
+};
