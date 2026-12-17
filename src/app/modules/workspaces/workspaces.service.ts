@@ -37,7 +37,11 @@ const workspaceSelect = {
 } satisfies Prisma.WorkspaceSelect;
 
 const parseSettings = (settings: Prisma.JsonValue): WorkspaceSettingsShape => {
-	if (typeof settings === "object" && settings !== null && !Array.isArray(settings)) {
+	if (
+		typeof settings === "object" &&
+		settings !== null &&
+		!Array.isArray(settings)
+	) {
 		return { ...(settings as Record<string, unknown>) };
 	}
 	return {};
@@ -61,7 +65,10 @@ const notifyWorkspaceAssignmentSafely = async (
 			`<p>Hello ${name},</p><p>You have been assigned as a ${roleLabel} to the workspace <strong>${workspaceName}</strong>.</p>`,
 		);
 	} catch (error) {
-		logger.warn(`Failed to send workspace assignment email to ${email}:`, error);
+		logger.warn(
+			`Failed to send workspace assignment email to ${email}:`,
+			error,
+		);
 	}
 };
 

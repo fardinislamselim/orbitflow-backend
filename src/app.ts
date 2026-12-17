@@ -26,7 +26,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
 // Mount Swagger UI documentation
-const swaggerDocument = YAML.load(path.join(process.cwd(), "docs", "swagger.yaml"));
+const swaggerDocument = YAML.load(
+	path.join(process.cwd(), "docs", "swagger.yaml"),
+);
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 // Mount versioned API routes

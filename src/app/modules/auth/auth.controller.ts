@@ -7,13 +7,11 @@ import AppError from "@/app/utils/AppError";
 import { clearAuthCookie, setAuthCookie } from "@/app/utils/authCookie";
 import { authServices } from "./auth.service";
 
-
 const register = catchAsync(async (req: Request, res: Response) => {
-   const image = req.file?.buffer;
-   const payload = req.body;
-	
-   
-   const result = await authServices.register(payload, image as Buffer);
+	const image = req.file?.buffer;
+	const payload = req.body;
+
+	const result = await authServices.register(payload, image as Buffer);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -134,7 +132,11 @@ const getMe = catchAsync(async (req: Request, res: Response) => {
 
 const updateMe = catchAsync(async (req: Request, res: Response) => {
 	const avatar = req.file?.buffer;
-	const result = await authServices.updateMe(req.user!.userId, req.body, avatar);
+	const result = await authServices.updateMe(
+		req.user!.userId,
+		req.body,
+		avatar,
+	);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,

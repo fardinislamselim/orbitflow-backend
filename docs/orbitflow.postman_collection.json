@@ -386,7 +386,10 @@
           "name": "Update Workspace",
           "request": {
             "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Acme Corp Phase 2\",\n  \"monthlyRetainerHours\": 100\n}"
@@ -402,7 +405,10 @@
           "name": "Assign Workspace Member",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
@@ -418,6 +424,7 @@
           "name": "Remove Workspace Member",
           "request": {
             "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "url": {
               "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members/{{userId}}",
               "host": ["{{baseUrl}}"],
@@ -429,7 +436,10 @@
           "name": "Assign Workspace Client",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
@@ -445,6 +455,7 @@
           "name": "Remove Workspace Client",
           "request": {
             "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "url": {
               "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients/{{userId}}",
               "host": ["{{baseUrl}}"],

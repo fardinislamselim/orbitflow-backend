@@ -2,111 +2,113 @@ import { z } from "zod";
 
 // Shared password policy for registration and password reset
 const passwordSchema = z
-  .string("Password is not a string or is empty")
-  .min(8, "Password must be at least 8 characters")
-  .max(128, "Password must be at most 128 characters")
-  .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
-  .regex(/[a-z]/, "Password must contain at least one lowercase letter")
-  .regex(/[0-9]/, "Password must contain at least one digit")
-  .regex(
-    /[^A-Za-z0-9]/,
-    "Password must contain at least one special character",
-  );
+	.string("Password is not a string or is empty")
+	.min(8, "Password must be at least 8 characters")
+	.max(128, "Password must be at most 128 characters")
+	.regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+	.regex(/[a-z]/, "Password must contain at least one lowercase letter")
+	.regex(/[0-9]/, "Password must contain at least one digit")
+	.regex(
+		/[^A-Za-z0-9]/,
+		"Password must contain at least one special character",
+	);
 
 const otpSchema = z
-  .string("OTP is not a string or is empty")
-  .length(6, "OTP must be exactly 6 digits")
-  .regex(/^\d{6}$/, "OTP must contain only digits");
+	.string("OTP is not a string or is empty")
+	.length(6, "OTP must be exactly 6 digits")
+	.regex(/^\d{6}$/, "OTP must contain only digits");
 
 export const registerSchema = z.object({
-  body: z.object({
-    name: z
-      .string("Name is not a string or is empty")
-      .min(3, "Name must be at least 3 characters")
-      .max(150, "Name must be at most 150 characters"),
+	body: z.object({
+		name: z
+			.string("Name is not a string or is empty")
+			.min(3, "Name must be at least 3 characters")
+			.max(150, "Name must be at most 150 characters"),
 
-    email: z.email("Email is not valid"),
+		email: z.email("Email is not valid"),
 
-    password: passwordSchema,
-  }),
+		password: passwordSchema,
+	}),
 });
 
 export const verifyEmailSchema = z.object({
-  body: z.object({
-    email: z.email("Email is not valid"),
-    otp: otpSchema,
-  }),
+	body: z.object({
+		email: z.email("Email is not valid"),
+		otp: otpSchema,
+	}),
 });
 
 export const loginSchema = z.object({
-  body: z.object({
-    email: z.email("Email is not valid"),
-    password: z.string("Password is required").min(1, "Password is required"),
-  }),
+	body: z.object({
+		email: z.email("Email is not valid"),
+		password: z.string("Password is required").min(1, "Password is required"),
+	}),
 });
 
 // Accept the token from the request body, or fall back to the httpOnly cookie.
 export const refreshTokenSchema = z
-  .object({
-    body: z.object({
-      refreshToken: z.string().optional(),
-    }),
-    cookies: z.object({
-      refreshToken: z.string().optional(),
-    }),
-  })
-  .refine(
-    ({ body, cookies }) => Boolean(body.refreshToken || cookies.refreshToken),
-    { message: "Refresh token is required" },
-  );
+	.object({
+		body: z.object({
+			refreshToken: z.string().optional(),
+		}),
+		cookies: z.object({
+			refreshToken: z.string().optional(),
+		}),
+	})
+	.refine(
+		({ body, cookies }) => Boolean(body.refreshToken || cookies.refreshToken),
+		{ message: "Refresh token is required" },
+	);
 
 export const forgotPasswordSchema = z.object({
-  body: z.object({
-    email: z.email("Email is not valid"),
-  }),
+	body: z.object({
+		email: z.email("Email is not valid"),
+	}),
 });
 
 export const verifyResetOtpSchema = z.object({
-  body: z.object({
-    email: z.email("Email is not valid"),
-    otp: otpSchema,
-  }),
+	body: z.object({
+		email: z.email("Email is not valid"),
+		otp: otpSchema,
+	}),
 });
 
 export const resetPasswordSchema = z
-  .object({
-    body: z.object({
-      email: z.email("Email is not valid"),
-      password: passwordSchema,
-      confirmPassword: z.string("Confirm password is required"),
-    }),
-  })
-  .refine(({ body }) => body.password === body.confirmPassword, {
-    message: "Password and confirm password do not match.",
-    path: ["body", "confirmPassword"],
-  });
+	.object({
+		body: z.object({
+			email: z.email("Email is not valid"),
+			password: passwordSchema,
+			confirmPassword: z.string("Confirm password is required"),
+		}),
+	})
+	.refine(({ body }) => body.password === body.confirmPassword, {
+		message: "Password and confirm password do not match.",
+		path: ["body", "confirmPassword"],
+	});
 
 export const updatePasswordSchema = z
-  .object({
-    body: z.object({
-      oldPassword: z.string("Old password is required").min(1, "Old password is required"),
-      newPassword: passwordSchema,
-      confirmPassword: z.string("Confirm password is required"),
-    }),
-  })
-  .refine(({ body }) => body.newPassword === body.confirmPassword, {
-    message: "New password and confirm password do not match.",
-    path: ["body", "confirmPassword"],
-  });
+	.object({
+		body: z.object({
+			oldPassword: z
+				.string("Old password is required")
+				.min(1, "Old password is required"),
+			newPassword: passwordSchema,
+			confirmPassword: z.string("Confirm password is required"),
+		}),
+	})
+	.refine(({ body }) => body.newPassword === body.confirmPassword, {
+		message: "New password and confirm password do not match.",
+		path: ["body", "confirmPassword"],
+	});
 
 export const updateMeSchema = z.object({
-  body: z.object({
-    name: z
-      .string("Name is not a string")
-      .min(3, "Name must be at least 3 characters")
-      .max(150, "Name must be at most 150 characters")
-      .optional(),
-  }),
+	body: z.object({
+		name: z
+			.string("Name is not a string")
+			.min(3, "Name must be at least 3 characters")
+			.max(150, "Name must be at most 150 characters")
+			.optional(),
+	}),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -118,7 +120,6 @@ export type VerifyResetOtpInput = z.infer<typeof verifyResetOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
-
 
 export const authValidations = {
 	registerSchema,

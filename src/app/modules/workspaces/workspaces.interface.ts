@@ -16,8 +16,7 @@ export interface CreateClientWorkspaceInput extends CreateWorkspaceBaseInput {
 }
 
 export type CreateWorkspaceInput =
-	| CreateInternalWorkspaceInput
-	| CreateClientWorkspaceInput;
+	CreateInternalWorkspaceInput | CreateClientWorkspaceInput;
 
 export interface UpdateWorkspaceInput {
 	name?: string;

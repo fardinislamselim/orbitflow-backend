@@ -1,54 +1,59 @@
-import { Router } from 'express';
-import validateRequest from '@/app/middlewares/validateRequest';
-import { allowRoles, MANAGER_ROLES, mockDevContext, TEAM_ROLES } from '@/app/modules/projects/project.route';
-import { ColumnController } from './column.controller';
+import { Router } from "express";
+import { authGuard } from "@/app/middlewares/authGuard";
+import { rbacGuard } from "@/app/middlewares/rbacGuard";
+import { tenantGuard } from "@/app/middlewares/tenantGuard";
+import validateRequest from "@/app/middlewares/validateRequest";
+import { OrganizationRole } from "@/generated/prisma/enums";
+import { ColumnController } from "./column.controller";
 import {
-  ColumnIdValidationZodSchema,
-  CreateColumnValidationZodSchema,
-  ProjectColumnsValidationZodSchema,
-  ReorderColumnsValidationZodSchema,
-  UpdateColumnValidationZodSchema,
-} from './column.validation';
+	ColumnIdValidationZodSchema,
+	CreateColumnValidationZodSchema,
+	ProjectColumnsValidationZodSchema,
+	ReorderColumnsValidationZodSchema,
+	UpdateColumnValidationZodSchema,
+} from "./column.validation";
 
-// Mounted at the org level: /projects/:projectId/columns and /columns/:columnId
+const MANAGER_ROLES: OrganizationRole[] = [
+	OrganizationRole.ORG_ADMIN,
+	OrganizationRole.PROJECT_MANAGER,
+];
+
 const router = Router();
 
-router.use(mockDevContext);
+router.use(authGuard(), tenantGuard);
 
 router.get(
-  '/projects/:projectId/columns',
-  allowRoles(...TEAM_ROLES),
-  validateRequest(ProjectColumnsValidationZodSchema),
-  ColumnController.getColumns
+	"/projects/:projectId/columns",
+	validateRequest(ProjectColumnsValidationZodSchema),
+	ColumnController.getColumns,
 );
 
 router.post(
-  '/projects/:projectId/columns',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(CreateColumnValidationZodSchema),
-  ColumnController.createColumn
-);
-
-// drag and drop on the board sends the whole new order
-router.patch(
-  '/projects/:projectId/columns/reorder',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(ReorderColumnsValidationZodSchema),
-  ColumnController.reorderColumns
+	"/projects/:projectId/columns",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(CreateColumnValidationZodSchema),
+	ColumnController.createColumn,
 );
 
 router.patch(
-  '/columns/:columnId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(UpdateColumnValidationZodSchema),
-  ColumnController.updateColumn
+	"/projects/:projectId/columns/reorder",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ReorderColumnsValidationZodSchema),
+	ColumnController.reorderColumns,
+);
+
+router.patch(
+	"/columns/:columnId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(UpdateColumnValidationZodSchema),
+	ColumnController.updateColumn,
 );
 
 router.delete(
-  '/columns/:columnId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(ColumnIdValidationZodSchema),
-  ColumnController.deleteColumn
+	"/columns/:columnId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ColumnIdValidationZodSchema),
+	ColumnController.deleteColumn,
 );
 
 export const ColumnRoutes = router;
