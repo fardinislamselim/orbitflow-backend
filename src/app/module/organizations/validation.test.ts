@@ -9,7 +9,7 @@ describe("organization validation", () => {
 	it("trims names and accepts nullable optional organization fields", () => {
 		expect(
 			createOrganizationSchema.parse({
-				name: "  Orbit Flow  ",
+				name: " Orbit Flow  ",
 				logo: null,
 				description: null,
 			}),
