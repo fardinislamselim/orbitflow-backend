@@ -1,4 +1,3 @@
-import type { Request } from "express";
 import type { z } from "zod";
 import type { OrganizationRole } from "@/generated/prisma/enums";
 import type {
@@ -23,13 +22,7 @@ export type IAddTaskDependencyPayload = z.infer<
 	typeof AddTaskDependencyBodyZodSchema
 >;
 
-// TODO(sakebul): switch to the shared request types once authGuard and tenantGuard are merged
 export interface IAuthUser {
 	id: string;
 	role: OrganizationRole;
 }
-
-export type TOrgRequest = Request & {
-	user: IAuthUser;
-	organizationId: string;
-};

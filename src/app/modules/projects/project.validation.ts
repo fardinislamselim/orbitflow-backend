@@ -47,7 +47,7 @@ export const CreateProjectBodyZodSchema = z
 	})
 	.strict();
 
-// null clears a date
+// null clears a date; isArchived toggles soft-archive state
 export const UpdateProjectBodyZodSchema = z
 	.object({
 		name: projectFields.name.optional(),
@@ -55,6 +55,7 @@ export const UpdateProjectBodyZodSchema = z
 		status: projectFields.status.optional(),
 		startDate: projectFields.startDate.nullable().optional(),
 		dueDate: projectFields.dueDate.nullable().optional(),
+		isArchived: z.boolean().optional(),
 	})
 	.strict();
 

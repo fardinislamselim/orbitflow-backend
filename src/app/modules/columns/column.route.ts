@@ -22,6 +22,14 @@ const router = Router();
 
 router.use(authGuard(), tenantGuard);
 
+// Static /reorder route is declared before /:columnId routes
+router.patch(
+	"/projects/:projectId/columns/reorder",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ReorderColumnsValidationZodSchema),
+	ColumnController.reorderColumns,
+);
+
 router.get(
 	"/projects/:projectId/columns",
 	validateRequest(ProjectColumnsValidationZodSchema),
@@ -33,13 +41,6 @@ router.post(
 	rbacGuard(...MANAGER_ROLES),
 	validateRequest(CreateColumnValidationZodSchema),
 	ColumnController.createColumn,
-);
-
-router.patch(
-	"/projects/:projectId/columns/reorder",
-	rbacGuard(...MANAGER_ROLES),
-	validateRequest(ReorderColumnsValidationZodSchema),
-	ColumnController.reorderColumns,
 );
 
 router.patch(

@@ -40,28 +40,13 @@ router.get(
 );
 
 router.get(
-	"/:projectId",
+	"/:projectId/timeline",
 	validateRequest(ProjectIdValidationZodSchema),
-	ProjectController.getProjectById,
-);
-
-router.patch(
-	"/:projectId",
-	rbacGuard(...MANAGER_ROLES),
-	validateRequest(UpdateProjectValidationZodSchema),
-	ProjectController.updateProject,
-);
-
-// Archives the project row without hard deletion
-router.delete(
-	"/:projectId",
-	rbacGuard(...MANAGER_ROLES),
-	validateRequest(ProjectIdValidationZodSchema),
-	ProjectController.archiveProject,
+	ProjectController.getProjectTimeline,
 );
 
 router.get(
-	"/:projectId/timeline",
+	"/:projectId/gantt",
 	validateRequest(ProjectIdValidationZodSchema),
 	ProjectController.getProjectTimeline,
 );
@@ -93,6 +78,29 @@ router.delete(
 	ProjectController.removeProjectMember,
 );
 
+router.get(
+	"/:projectId",
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectById,
+);
+
+router.patch(
+	"/:projectId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(UpdateProjectValidationZodSchema),
+	ProjectController.updateProject,
+);
+
+// archives, the project row is kept
+router.delete(
+	"/:projectId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.archiveProject,
+);
+
+// Task dependencies, mounted at the org level:
+// POST /tasks/:taskId/dependencies and DELETE /dependencies/:dependencyId
 const dependencyRouter = Router();
 
 dependencyRouter.use(authGuard(), tenantGuard);

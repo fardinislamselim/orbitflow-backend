@@ -10,6 +10,7 @@ export const CreateColumnBodyZodSchema = z
 	.object({
 		name: columnFields.name,
 		color: columnFields.color.optional(),
+		position: z.number().int().min(0).optional(),
 	})
 	.strict();
 
@@ -58,4 +59,6 @@ export const UpdateColumnValidationZodSchema = z.object({
 	body: UpdateColumnBodyZodSchema,
 });
 
-export const ColumnIdValidationZodSchema = z.object({ params: columnIdParams });
+export const ColumnIdValidationZodSchema = z.object({
+	params: columnIdParams,
+});

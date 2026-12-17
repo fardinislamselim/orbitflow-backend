@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { TaskStatus } from "@/generated/prisma/enums";
 import type {
 	CreateColumnBodyZodSchema,
 	ReorderColumnsBodyZodSchema,
@@ -14,4 +15,18 @@ export type IReorderColumnsPayload = z.infer<
 export interface IDefaultColumn {
 	name: string;
 	color: string;
+	statusKey: TaskStatus;
+}
+
+export interface IStoredColumn {
+	id: string;
+	organizationId: string;
+	projectId: string;
+	name: string;
+	color: string | null;
+	statusKey?: TaskStatus;
+	position: number;
+	isDefault: boolean;
+	createdAt: string;
+	updatedAt: string;
 }

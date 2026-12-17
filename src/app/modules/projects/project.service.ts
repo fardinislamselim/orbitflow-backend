@@ -8,6 +8,7 @@ import {
 	type OrganizationRole,
 	type ProjectRole,
 	TaskStatus,
+	WorkspaceType,
 } from "@/generated/prisma/enums";
 import type {
 	IAddProjectMemberPayload,
@@ -60,16 +61,6 @@ const projectDetailSelect = {
 	...projectListSelect,
 	creator: { select: { id: true, name: true } },
 	members: { select: projectMemberSelect, orderBy: { joinedAt: "asc" } },
-	columns: {
-		select: {
-			id: true,
-			name: true,
-			color: true,
-			position: true,
-			isDefault: true,
-		},
-		orderBy: { position: "asc" },
-	},
 } satisfies Prisma.ProjectSelect;
 
 const dependencySelect = {
@@ -123,9 +114,34 @@ const assertRoleFits = (
 	}
 };
 
-const findActiveProject = (organizationId: string, projectId: string) =>
+// Clients only see projects in CLIENT workspaces they belong to; team members see assigned projects
+const buildVisibilityScope = (user: IAuthUser): Prisma.ProjectWhereInput => {
+	if (CLIENT_ORG_ROLES.includes(user.role)) {
+		return {
+			workspace: { type: WorkspaceType.CLIENT },
+			members: { some: { userId: user.id } },
+		};
+	}
+	if (user.role === "TEAM_MEMBER") {
+		return {
+			members: { some: { userId: user.id } },
+		};
+	}
+	return {};
+};
+
+const findActiveProject = (
+	organizationId: string,
+	projectId: string,
+	user?: IAuthUser,
+) =>
 	prisma.project.findFirst({
-		where: { id: projectId, organizationId, deletedAt: null },
+		where: {
+			id: projectId,
+			organizationId,
+			deletedAt: null,
+			...(user ? buildVisibilityScope(user) : {}),
+		},
 		select: { id: true, startDate: true, dueDate: true },
 	});
 
@@ -162,17 +178,24 @@ const createProject = async (
 		});
 
 		// every new board starts with the 6 standard columns
-		await ColumnServices.createDefaultColumns(tx, organizationId, project.id);
+		await ColumnServices.createDefaultColumns(
+			tx,
+			organizationId,
+			workspace.id,
+			project.id,
+		);
 		return project;
 	});
 };
 
 const getProjects = async (
+	user: IAuthUser,
 	organizationId: string,
 	query: IProjectListQuery,
 ) => {
 	const where: Prisma.ProjectWhereInput = {
 		organizationId,
+		...buildVisibilityScope(user),
 		...(!query.includeArchived && { deletedAt: null }),
 		...(query.workspaceId && { workspaceId: query.workspaceId }),
 		...(query.status && { status: query.status }),
@@ -206,9 +229,18 @@ const getProjects = async (
 	};
 };
 
-const getProjectById = async (organizationId: string, projectId: string) => {
+const getProjectById = async (
+	user: IAuthUser,
+	organizationId: string,
+	projectId: string,
+) => {
 	const project = await prisma.project.findFirst({
-		where: { id: projectId, organizationId, deletedAt: null },
+		where: {
+			id: projectId,
+			organizationId,
+			deletedAt: null,
+			...buildVisibilityScope(user),
+		},
 		select: projectDetailSelect,
 	});
 	if (!project) throw notFound();
@@ -218,7 +250,7 @@ const getProjectById = async (organizationId: string, projectId: string) => {
 		organizationId,
 		deletedAt: null,
 	};
-	const [statusGroups, overdueTasks] = await Promise.all([
+	const [statusGroups, overdueTasks, columns] = await Promise.all([
 		prisma.task.groupBy({
 			by: ["status"],
 			where: taskWhere,
@@ -231,6 +263,7 @@ const getProjectById = async (organizationId: string, projectId: string) => {
 				dueDate: { lt: new Date() },
 			},
 		}),
+		ColumnServices.getColumns(organizationId, projectId),
 	]);
 
 	// every column shows up even when it has no tasks
@@ -248,7 +281,9 @@ const getProjectById = async (organizationId: string, projectId: string) => {
 
 	return {
 		...project,
+		columns,
 		summary: {
+			totalColumns: columns.length,
 			totalTasks,
 			tasksByStatus,
 			overdueTasks,
@@ -268,7 +303,14 @@ const updateProject = async (
 		throw invalidField("body", "provide at least one field to update");
 	}
 
-	const project = await findActiveProject(organizationId, projectId);
+	const project = await prisma.project.findFirst({
+		where: {
+			id: projectId,
+			organizationId,
+			...(payload.isArchived === false ? {} : { deletedAt: null }),
+		},
+		select: { id: true, startDate: true, dueDate: true },
+	});
 	if (!project) throw notFound();
 
 	const startDate = toDate(payload.startDate);
@@ -289,6 +331,9 @@ const updateProject = async (
 			...(payload.status !== undefined && { status: payload.status }),
 			...(startDate !== undefined && { startDate }),
 			...(dueDate !== undefined && { dueDate }),
+			...(payload.isArchived !== undefined && {
+				deletedAt: payload.isArchived ? new Date() : null,
+			}),
 		},
 		select: projectListSelect,
 	});
@@ -306,8 +351,12 @@ const archiveProject = async (organizationId: string, projectId: string) => {
 	return { id: projectId, archivedAt };
 };
 
-const getProjectMembers = async (organizationId: string, projectId: string) => {
-	const project = await findActiveProject(organizationId, projectId);
+const getProjectMembers = async (
+	user: IAuthUser,
+	organizationId: string,
+	projectId: string,
+) => {
+	const project = await findActiveProject(organizationId, projectId, user);
 	if (!project) throw notFound();
 
 	return prisma.projectMember.findMany({
@@ -394,11 +443,17 @@ const removeProjectMember = async (
 };
 
 const getProjectTimeline = async (
+	user: IAuthUser,
 	organizationId: string,
 	projectId: string,
 ) => {
 	const project = await prisma.project.findFirst({
-		where: { id: projectId, organizationId, deletedAt: null },
+		where: {
+			id: projectId,
+			organizationId,
+			deletedAt: null,
+			...buildVisibilityScope(user),
+		},
 		select: {
 			id: true,
 			name: true,
@@ -448,7 +503,7 @@ const getProjectTimeline = async (
 				(dependency) => dependency.dependsOnTask.status !== "DONE",
 			),
 			dependencies: dependencies.map(
-				({ dependsOnTask, ...dependency }) => dependency,
+				({ dependsOnTask: _dependsOnTask, ...dependency }) => dependency,
 			),
 		})),
 	};

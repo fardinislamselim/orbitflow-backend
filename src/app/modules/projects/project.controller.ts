@@ -14,15 +14,13 @@ import {
 	UpdateProjectMemberBodyZodSchema,
 } from "./project.validation";
 
-const getContext = (req: Request) => {
-	return {
-		user: {
-			id: req.user!.id,
-			role: req.orgRole ?? OrganizationRole.ORG_ADMIN,
-		},
-		organizationId: req.organizationId!,
-	};
-};
+const getContext = (req: Request) => ({
+	user: {
+		id: req.user!.id,
+		role: req.orgRole ?? OrganizationRole.ORG_ADMIN,
+	},
+	organizationId: req.organizationId!,
+});
 
 // validateRequest only checks the input, so body and query are parsed again for defaults and coerced numbers
 const createProject = catchAsync(async (req: Request, res: Response) => {
@@ -42,8 +40,9 @@ const createProject = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getProjects = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const { data, meta } = await ProjectServices.getProjects(
+		user,
 		organizationId,
 		ProjectListQueryZodSchema.parse(req.query),
 	);
@@ -58,8 +57,9 @@ const getProjects = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getProjectById = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.getProjectById(
+		user,
 		organizationId,
 		req.params.projectId as string,
 	);
@@ -104,8 +104,9 @@ const archiveProject = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getProjectMembers = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.getProjectMembers(
+		user,
 		organizationId,
 		req.params.projectId as string,
 	);
@@ -168,8 +169,9 @@ const removeProjectMember = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getProjectTimeline = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.getProjectTimeline(
+		user,
 		organizationId,
 		req.params.projectId as string,
 	);

@@ -466,7 +466,7 @@
       ]
     },
     {
-      "name": "Projects (Unmounted)",
+      "name": "Projects",
       "item": [
         {
           "name": "Create Project",
@@ -637,7 +637,7 @@
       ]
     },
     {
-      "name": "Task Dependencies (Unmounted)",
+      "name": "Task Dependencies",
       "item": [
         {
           "name": "Add Task Dependency",
@@ -673,7 +673,7 @@
       ]
     },
     {
-      "name": "Columns (Unmounted)",
+      "name": "Columns",
       "item": [
         {
           "name": "List Columns",

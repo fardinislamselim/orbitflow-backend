@@ -19,11 +19,11 @@ tags:
   - name: Workspaces
     description: Internal and client workspace management
   - name: Projects
-    description: Project lifecycle, timeline, and project member management (not yet mounted in routes/index.ts)
+    description: Project lifecycle, timeline, Gantt, and project member management
   - name: Task Dependencies
-    description: Task dependency linking and unlinking (not yet mounted in routes/index.ts)
+    description: Task dependency linking and unlinking with circular dependency checks
   - name: Columns
-    description: Kanban board columns and drag-and-drop ordering (not yet mounted in routes/index.ts)
+    description: Kanban board columns and drag-and-drop ordering
 
 components:
   securitySchemes:
@@ -343,6 +343,9 @@ components:
         dueDate:
           type: string
           nullable: true
+        isArchived:
+          type: boolean
+          example: false
 
     AddProjectMemberRequest:
       type: object
@@ -389,6 +392,10 @@ components:
           type: string
           pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
           example: "#3b82f6"
+        position:
+          type: integer
+          minimum: 0
+          example: 6
 
     UpdateColumnRequest:
       type: object
@@ -1322,6 +1329,30 @@ paths:
       responses:
         '200':
           description: Project archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /projects/{projectId}/gantt:
+    get:
+      tags: [Projects]
+      summary: Get project Gantt timeline
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project Gantt timeline fetched
           content:
             application/json:
               schema:

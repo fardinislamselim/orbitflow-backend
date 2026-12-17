@@ -10,11 +10,9 @@ import {
 	UpdateColumnBodyZodSchema,
 } from "./column.validation";
 
-const getOrganizationId = (req: Request) => req.organizationId!;
-
 const getColumns = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.getColumns(
-		getOrganizationId(req),
+		req.organizationId!,
 		req.params.projectId as string,
 	);
 
@@ -28,7 +26,7 @@ const getColumns = catchAsync(async (req: Request, res: Response) => {
 
 const createColumn = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.createColumn(
-		getOrganizationId(req),
+		req.organizationId!,
 		req.params.projectId as string,
 		CreateColumnBodyZodSchema.parse(req.body),
 	);
@@ -43,7 +41,7 @@ const createColumn = catchAsync(async (req: Request, res: Response) => {
 
 const updateColumn = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.updateColumn(
-		getOrganizationId(req),
+		req.organizationId!,
 		req.params.columnId as string,
 		UpdateColumnBodyZodSchema.parse(req.body),
 	);
@@ -58,7 +56,7 @@ const updateColumn = catchAsync(async (req: Request, res: Response) => {
 
 const reorderColumns = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.reorderColumns(
-		getOrganizationId(req),
+		req.organizationId!,
 		req.params.projectId as string,
 		ReorderColumnsBodyZodSchema.parse(req.body),
 	);
@@ -73,7 +71,7 @@ const reorderColumns = catchAsync(async (req: Request, res: Response) => {
 
 const deleteColumn = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.deleteColumn(
-		getOrganizationId(req),
+		req.organizationId!,
 		req.params.columnId as string,
 	);
 
