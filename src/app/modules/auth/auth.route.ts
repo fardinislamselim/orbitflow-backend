@@ -17,6 +17,7 @@ router.patch("/update-password", authGuard(PlatformRole.USER,PlatformRole.SUPER_
 router.get("/me", authGuard(PlatformRole.USER, PlatformRole.SUPER_ADMIN), authControllers.getMe);
 router.patch("/me", authGuard(PlatformRole.USER, PlatformRole.SUPER_ADMIN), upload.single("avatar"), validateRequest(authValidations.updateMeSchema), authControllers.updateMe);
 router.post("/login", validateRequest(authValidations.loginSchema), authControllers.login);
+router.post("/google", validateRequest(authValidations.googleLoginSchema), authControllers.googleLogin);
 router.post("/refresh-token", validateRequest(authValidations.refreshTokenSchema), authControllers.refreshToken);
 router.post("/logout", authControllers.logout);
 

@@ -28,6 +28,7 @@ export const MESSAGES = {
     TOKEN_EXPIRED: 'Your session has expired. Please log in again.',
     EMAIL_ALREADY_EXISTS: 'An account with this email address already exists.',
     EMAIL_NOT_FOUND: 'No account found with this email address.',
+    GOOGLE_ACCOUNT_ONLY: 'This account uses Google sign-in. Please continue with Google.',
     FORGOT_PASSWORD_OTP_SENT: 'Password reset OTP has been sent to your email.',
     RESET_OTP_SENT: 'Password reset OTP has been sent to your email.',
     RESET_OTP_VERIFIED: 'OTP verified successfully. You can now reset your password.',

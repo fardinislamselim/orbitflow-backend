@@ -60,6 +60,10 @@ export interface IUpdatePassword {
   confirmPassword: string;
 }
 
+export interface IGoogleLoginPayload {
+	idToken: string;
+}
+
 export interface IUpdateMe {
   name?: string;
 }

@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import httpStatus from "http-status";
 import type { JwtPayload } from "jsonwebtoken";
-
 import config from "@/app/config";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
@@ -92,6 +91,8 @@ export const authGuard = (...requiredRoles: PlatformRole[]) => {
 				ERROR_CODES.EMAIL_NOT_VERIFIED,
 			);
 		}
+
+		
 
 		req.user = {
 			email: user.email,

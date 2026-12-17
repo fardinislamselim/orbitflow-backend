@@ -10,6 +10,7 @@ interface Config {
   databaseUrl: string;
   redisUrl: string;
   clientUrl: string;
+  oAuthClientId:string;
   jwt: {
     accessSecret: string;
     accessExpiresIn: string;
@@ -37,6 +38,7 @@ const config: Config = {
   databaseUrl: process.env.DATABASE_URL || '',
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
+  oAuthClientId:process.env.GOOGLE_CLIENT_ID!,
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET || 'access_secret',
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',

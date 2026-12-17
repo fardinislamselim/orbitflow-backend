@@ -33,6 +33,19 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const googleLogin = catchAsync(async (req: Request, res: Response) => {
+	const result = await authServices.googleLogin(req.body);
+
+	setAuthCookie(res, result.tokens);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: MESSAGES.AUTH.GOOGLE_LOGIN_SUCCESS,
+		data: result.user,
+	});
+});
+
 const login = catchAsync(async (req: Request, res: Response) => {
 	const result = await authServices.login(req.body);
 
@@ -151,6 +164,7 @@ export const authControllers = {
 	getMe,
 	updateMe,
 	login,
+	googleLogin,
 	refreshToken,
 	logout,
 };
