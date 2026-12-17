@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "OrbitFlow Backend API",
-    "description": "Complete Postman Collection v2.1 for OrbitFlow Backend API (all mounted & unmounted modules).",
+    "description": "Complete Postman Collection v2.1 matching all mounted routes in src/app/routes/index.ts.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -11,8 +11,15 @@
     { "key": "organizationId", "value": "" },
     { "key": "workspaceId", "value": "" },
     { "key": "projectId", "value": "" },
+    { "key": "columnId", "value": "" },
     { "key": "taskId", "value": "" },
-    { "key": "deliverableId", "value": "" }
+    { "key": "subtaskId", "value": "" },
+    { "key": "commentId", "value": "" },
+    { "key": "attachmentId", "value": "" },
+    { "key": "deliverableId", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "memberId", "value": "" },
+    { "key": "dependencyId", "value": "" }
   ],
   "auth": {
     "type": "bearer",
@@ -55,11 +62,7 @@
                 { "key": "avatar", "type": "file", "src": "" }
               ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "register"]
-            }
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth", "register"] }
           }
         },
         {
@@ -68,15 +71,8 @@
             "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"otp\": \"123456\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/verify-email",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "verify-email"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"otp\": \"123456\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/verify-email", "host": ["{{baseUrl}}"], "path": ["auth", "verify-email"] }
           }
         },
         {
@@ -88,8 +84,10 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res?.data?.accessToken) { pm.collectionVariables.set('accessToken', res.data.accessToken); }",
-                  "if (res?.data?.refreshToken) { pm.collectionVariables.set('refreshToken', res.data.refreshToken); }"
+                  "const access = res?.data?.accessToken || pm.cookies.get('accessToken');",
+                  "const refresh = res?.data?.refreshToken || pm.cookies.get('refreshToken');",
+                  "if (access) pm.collectionVariables.set('accessToken', access);",
+                  "if (refresh) pm.collectionVariables.set('refreshToken', refresh);"
                 ]
               }
             }
@@ -98,15 +96,8 @@
             "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"password\": \"StrongPass@123\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "login"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"password\": \"StrongPass@123\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
           }
         },
         {
@@ -118,8 +109,10 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res?.data?.accessToken) { pm.collectionVariables.set('accessToken', res.data.accessToken); }",
-                  "if (res?.data?.refreshToken) { pm.collectionVariables.set('refreshToken', res.data.refreshToken); }"
+                  "const access = res?.data?.accessToken || pm.cookies.get('accessToken');",
+                  "const refresh = res?.data?.refreshToken || pm.cookies.get('refreshToken');",
+                  "if (access) pm.collectionVariables.set('accessToken', access);",
+                  "if (refresh) pm.collectionVariables.set('refreshToken', refresh);"
                 ]
               }
             }
@@ -128,27 +121,15 @@
             "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/refresh-token",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "refresh-token"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/refresh-token", "host": ["{{baseUrl}}"], "path": ["auth", "refresh-token"] }
           }
         },
         {
           "name": "Logout",
           "request": {
-            "auth": { "type": "noauth" },
             "method": "POST",
-            "url": {
-              "raw": "{{baseUrl}}/auth/logout",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "logout"]
-            }
+            "url": { "raw": "{{baseUrl}}/auth/logout", "host": ["{{baseUrl}}"], "path": ["auth", "logout"] }
           }
         },
         {
@@ -157,15 +138,8 @@
             "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"alex@orbitflow.io\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/forgot-password",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "forgot-password"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@orbitflow.io\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/forgot-password", "host": ["{{baseUrl}}"], "path": ["auth", "forgot-password"] }
           }
         },
         {
@@ -174,15 +148,8 @@
             "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"otp\": \"123456\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/verify-reset-otp",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "verify-reset-otp"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"otp\": \"123456\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/verify-reset-otp", "host": ["{{baseUrl}}"], "path": ["auth", "verify-reset-otp"] }
           }
         },
         {
@@ -191,15 +158,8 @@
             "auth": { "type": "noauth" },
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"password\": \"NewStrongPass@123\",\n  \"confirmPassword\": \"NewStrongPass@123\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/reset-password",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "reset-password"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@orbitflow.io\",\n  \"password\": \"NewStrongPass@123\",\n  \"confirmPassword\": \"NewStrongPass@123\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/reset-password", "host": ["{{baseUrl}}"], "path": ["auth", "reset-password"] }
           }
         },
         {
@@ -207,26 +167,15 @@
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"oldPassword\": \"StrongPass@123\",\n  \"newPassword\": \"NewStrongPass@123\",\n  \"confirmPassword\": \"NewStrongPass@123\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/auth/update-password",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "update-password"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"oldPassword\": \"StrongPass@123\",\n  \"newPassword\": \"NewStrongPass@123\",\n  \"confirmPassword\": \"NewStrongPass@123\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/update-password", "host": ["{{baseUrl}}"], "path": ["auth", "update-password"] }
           }
         },
         {
           "name": "Get Me",
           "request": {
             "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/auth/me",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "me"]
-            }
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth", "me"] }
           }
         },
         {
@@ -240,11 +189,7 @@
                 { "key": "avatar", "type": "file", "src": "" }
               ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/auth/me",
-              "host": ["{{baseUrl}}"],
-              "path": ["auth", "me"]
-            }
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth", "me"] }
           }
         }
       ]
@@ -261,77 +206,65 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res?.data?.id) { pm.collectionVariables.set('organizationId', res.data.id); }"
+                  "if (res?.data?.id) pm.collectionVariables.set('organizationId', res.data.id);"
                 ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"DevForge Studio\",\n  \"logo\": \"https://cdn.orbitflow.io/logos/devforge.png\",\n  \"description\": \"Full-stack digital product agency\"\n}"
+              "mode": "formdata",
+              "formdata": [
+                { "key": "name", "value": "DevForge Studio", "type": "text" },
+                { "key": "description", "value": "Full-stack digital product agency", "type": "text" },
+                { "key": "logo", "type": "file", "src": "" }
+              ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/organizations",
-              "host": ["{{baseUrl}}"],
-              "path": ["organizations"]
-            }
+            "url": { "raw": "{{baseUrl}}/organizations", "host": ["{{baseUrl}}"], "path": ["organizations"] }
           }
         },
         {
           "name": "Get My Organizations",
           "request": {
             "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/organizations/my",
-              "host": ["{{baseUrl}}"],
-              "path": ["organizations", "my"]
-            }
+            "url": { "raw": "{{baseUrl}}/organizations/my", "host": ["{{baseUrl}}"], "path": ["organizations", "my"] }
           }
         },
         {
           "name": "Update Organization",
           "request": {
             "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"DevForge Digital\",\n  \"description\": \"Updated agency description\"\n}"
+              "mode": "formdata",
+              "formdata": [
+                { "key": "name", "value": "DevForge Digital", "type": "text" },
+                { "key": "description", "value": "Updated agency description", "type": "text" },
+                { "key": "logo", "type": "file", "src": "" }
+              ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/organizations/{{organizationId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["organizations", "{{organizationId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/organizations/{{organizationId}}", "host": ["{{baseUrl}}"], "path": ["organizations", "{{organizationId}}"] }
           }
         },
         {
           "name": "Update Member Role",
           "request": {
             "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"role\": \"PROJECT_MANAGER\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/organizations/{{organizationId}}/members/{{userId}}/role",
-              "host": ["{{baseUrl}}"],
-              "path": ["organizations", "{{organizationId}}", "members", "{{userId}}", "role"]
-            }
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"PROJECT_MANAGER\"\n}" },
+            "url": { "raw": "{{baseUrl}}/organizations/{{organizationId}}/members/{{userId}}/role", "host": ["{{baseUrl}}"], "path": ["organizations", "{{organizationId}}", "members", "{{userId}}", "role"] }
           }
         },
         {
           "name": "Remove Organization Member",
           "request": {
             "method": "DELETE",
-            "url": {
-              "raw": "{{baseUrl}}/organizations/{{organizationId}}/members/{{userId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["organizations", "{{organizationId}}", "members", "{{userId}}"]
-            }
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/organizations/{{organizationId}}/members/{{userId}}", "host": ["{{baseUrl}}"], "path": ["organizations", "{{organizationId}}", "members", "{{userId}}"] }
           }
         }
       ]
@@ -348,37 +281,34 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res?.data?.id) { pm.collectionVariables.set('workspaceId', res.data.id); }"
+                  "if (res?.data?.id) pm.collectionVariables.set('workspaceId', res.data.id);"
                 ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"organizationId\": \"{{organizationId}}\",\n  \"name\": \"Acme Corp Retainer\",\n  \"type\": \"CLIENT\",\n  \"description\": \"Client delivery workspace\",\n  \"monthlyRetainerHours\": 80\n}"
             },
-            "url": {
-              "raw": "{{baseUrl}}/workspaces",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces"]
-            }
+            "url": { "raw": "{{baseUrl}}/workspaces", "host": ["{{baseUrl}}"], "path": ["workspaces"] }
           }
         },
         {
           "name": "List Workspaces",
           "request": {
             "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "url": {
               "raw": "{{baseUrl}}/workspaces?organizationId={{organizationId}}",
               "host": ["{{baseUrl}}"],
               "path": ["workspaces"],
-              "query": [
-                { "key": "organizationId", "value": "{{organizationId}}" },
-                { "key": "type", "value": "CLIENT", "disabled": true }
-              ]
+              "query": [{ "key": "organizationId", "value": "{{organizationId}}" }]
             }
           }
         },
@@ -390,15 +320,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Acme Corp Phase 2\",\n  \"monthlyRetainerHours\": 100\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces", "{{workspaceId}}"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Acme Corp Phase 2\",\n  \"monthlyRetainerHours\": 100\n}" },
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}"] }
           }
         },
         {
@@ -409,15 +332,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces", "{{workspaceId}}", "members"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "members"] }
           }
         },
         {
@@ -425,11 +341,7 @@
           "request": {
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members/{{userId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces", "{{workspaceId}}", "members", "{{userId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members/{{userId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "members", "{{userId}}"] }
           }
         },
         {
@@ -440,15 +352,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces", "{{workspaceId}}", "clients"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "clients"] }
           }
         },
         {
@@ -456,11 +361,7 @@
           "request": {
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients/{{userId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["workspaces", "{{workspaceId}}", "clients", "{{userId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients/{{userId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "clients", "{{userId}}"] }
           }
         }
       ]
@@ -477,7 +378,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res?.data?.id) { pm.collectionVariables.set('projectId', res.data.id); }"
+                  "if (res?.data?.id) pm.collectionVariables.set('projectId', res.data.id);"
                 ]
               }
             }
@@ -492,11 +393,7 @@
               "mode": "raw",
               "raw": "{\n  \"workspaceId\": \"{{workspaceId}}\",\n  \"name\": \"OrbitFlow Web Redesign\",\n  \"description\": \"Complete marketing site and client portal revamp\",\n  \"status\": \"ACTIVE\",\n  \"startDate\": \"2026-12-20\",\n  \"dueDate\": \"2027-02-15\"\n}"
             },
-            "url": {
-              "raw": "{{baseUrl}}/projects",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
           }
         },
         {
@@ -510,54 +407,17 @@
               "path": ["projects"],
               "query": [
                 { "key": "page", "value": "1" },
-                { "key": "limit", "value": "10" },
-                { "key": "workspaceId", "value": "{{workspaceId}}", "disabled": true },
-                { "key": "status", "value": "ACTIVE", "disabled": true }
+                { "key": "limit", "value": "10" }
               ]
             }
           }
         },
         {
-          "name": "Get Project By ID",
+          "name": "Get Project Gantt",
           "request": {
             "method": "GET",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}"]
-            }
-          }
-        },
-        {
-          "name": "Update Project",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "x-organization-id", "value": "{{organizationId}}" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"OrbitFlow Web Redesign v2\",\n  \"status\": \"ACTIVE\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}"]
-            }
-          }
-        },
-        {
-          "name": "Archive Project",
-          "request": {
-            "method": "DELETE",
-            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/gantt", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "gantt"] }
           }
         },
         {
@@ -565,11 +425,7 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/timeline",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "timeline"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/timeline", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "timeline"] }
           }
         },
         {
@@ -577,11 +433,7 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/members",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "members"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/members", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "members"] }
           }
         },
         {
@@ -592,15 +444,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"role\": \"MEMBER\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/members",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "members"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"role\": \"MEMBER\"\n}" },
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/members", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "members"] }
           }
         },
         {
@@ -611,15 +456,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"role\": \"PROJECT_MANAGER\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "members", "{{memberId}}"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"PROJECT_MANAGER\"\n}" },
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "members", "{{memberId}}"] }
           }
         },
         {
@@ -627,11 +465,35 @@
           "request": {
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "members", "{{memberId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "members", "{{memberId}}"] }
+          }
+        },
+        {
+          "name": "Get Project By ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}"] }
+          }
+        },
+        {
+          "name": "Update Project",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"OrbitFlow Web Redesign v2\",\n  \"status\": \"ACTIVE\"\n}" },
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}"] }
+          }
+        },
+        {
+          "name": "Archive Project",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}"] }
           }
         }
       ]
@@ -647,15 +509,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"dependsOnTaskId\": \"{{dependsOnTaskId}}\",\n  \"dependencyType\": \"FINISH_TO_START\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/tasks/{{taskId}}/dependencies",
-              "host": ["{{baseUrl}}"],
-              "path": ["tasks", "{{taskId}}", "dependencies"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"dependsOnTaskId\": \"{{taskId}}\",\n  \"dependencyType\": \"FINISH_TO_START\"\n}" },
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/dependencies", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "dependencies"] }
           }
         },
         {
@@ -663,11 +518,7 @@
           "request": {
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/dependencies/{{dependencyId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["dependencies", "{{dependencyId}}"]
-            }
+            "url": { "raw": "{{baseUrl}}/dependencies/{{dependencyId}}", "host": ["{{baseUrl}}"], "path": ["dependencies", "{{dependencyId}}"] }
           }
         }
       ]
@@ -680,30 +531,31 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/columns",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "columns"]
-            }
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/columns", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "columns"] }
           }
         },
         {
           "name": "Create Column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('columnId', res.data.id);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"In Review\",\n  \"color\": \"#3b82f6\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/columns",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "columns"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"QA Review\",\n  \"color\": \"#3b82f6\"\n}" },
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/columns", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "columns"] }
           }
         },
         {
@@ -714,15 +566,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"columnIds\": [\"{{columnId}}\"]\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/projects/{{projectId}}/columns/reorder",
-              "host": ["{{baseUrl}}"],
-              "path": ["projects", "{{projectId}}", "columns", "reorder"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"columnIds\": [\"{{columnId}}\"]\n}" },
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/columns/reorder", "host": ["{{baseUrl}}"], "path": ["projects", "{{projectId}}", "columns", "reorder"] }
           }
         },
         {
@@ -733,15 +578,8 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "x-organization-id", "value": "{{organizationId}}" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"QA Review\",\n  \"color\": \"#10b981\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/columns/{{columnId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["columns", "{{columnId}}"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"QA Approved\",\n  \"color\": \"#10b981\"\n}" },
+            "url": { "raw": "{{baseUrl}}/columns/{{columnId}}", "host": ["{{baseUrl}}"], "path": ["columns", "{{columnId}}"] }
           }
         },
         {
@@ -749,11 +587,376 @@
           "request": {
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": {
-              "raw": "{{baseUrl}}/columns/{{columnId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["columns", "{{columnId}}"]
+            "url": { "raw": "{{baseUrl}}/columns/{{columnId}}", "host": ["{{baseUrl}}"], "path": ["columns", "{{columnId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tasks",
+      "item": [
+        {
+          "name": "Create Task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('taskId', res.data.id);"
+                ]
+              }
             }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"title\": \"Implement OAuth callback\",\n  \"description\": \"Handle Google OAuth callback and token exchange\",\n  \"status\": \"TODO\",\n  \"priority\": \"HIGH\",\n  \"dueDate\": \"2026-12-28\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/tasks", "host": ["{{baseUrl}}"], "path": ["tasks"] }
+          }
+        },
+        {
+          "name": "List Tasks",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/tasks?projectId={{projectId}}&page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["tasks"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Move Task",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"position\": 0\n}" },
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/move", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "move"] }
+          }
+        },
+        {
+          "name": "Create Subtask",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('subtaskId', res.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Add unit tests\"\n}" },
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/subtasks", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "subtasks"] }
+          }
+        },
+        {
+          "name": "Toggle Subtask",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/subtasks/{{subtaskId}}/toggle", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "subtasks", "{{subtaskId}}", "toggle"] }
+          }
+        },
+        {
+          "name": "Update Subtask",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Add unit & integration tests\",\n  \"isCompleted\": true\n}" },
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/subtasks/{{subtaskId}}", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "subtasks", "{{subtaskId}}"] }
+          }
+        },
+        {
+          "name": "Delete Subtask",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}/subtasks/{{subtaskId}}", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}", "subtasks", "{{subtaskId}}"] }
+          }
+        },
+        {
+          "name": "Get Task By ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}"] }
+          }
+        },
+        {
+          "name": "Update Task",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"priority\": \"URGENT\",\n  \"status\": \"INTERNAL_REVIEW\"\n}" },
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}"] }
+          }
+        },
+        {
+          "name": "Delete Task",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks", "{{taskId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comments",
+      "item": [
+        {
+          "name": "Create Comment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('commentId', res.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"taskId\": \"{{taskId}}\",\n  \"content\": \"Ready for internal QA review.\",\n  \"visibility\": \"INTERNAL\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/comments", "host": ["{{baseUrl}}"], "path": ["comments"] }
+          }
+        },
+        {
+          "name": "List Comments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/comments?taskId={{taskId}}&page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["comments"],
+              "query": [
+                { "key": "taskId", "value": "{{taskId}}" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Toggle Comment Visibility",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"visibility\": \"CLIENT_VISIBLE\"\n}" },
+            "url": { "raw": "{{baseUrl}}/comments/{{commentId}}/visibility", "host": ["{{baseUrl}}"], "path": ["comments", "{{commentId}}", "visibility"] }
+          }
+        },
+        {
+          "name": "Update Comment",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"content\": \"Updated comment content.\"\n}" },
+            "url": { "raw": "{{baseUrl}}/comments/{{commentId}}", "host": ["{{baseUrl}}"], "path": ["comments", "{{commentId}}"] }
+          }
+        },
+        {
+          "name": "Delete Comment",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/comments/{{commentId}}", "host": ["{{baseUrl}}"], "path": ["comments", "{{commentId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attachments",
+      "item": [
+        {
+          "name": "Upload Attachment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('attachmentId', res.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" },
+                { "key": "taskId", "value": "{{taskId}}", "type": "text" }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/attachments", "host": ["{{baseUrl}}"], "path": ["attachments"] }
+          }
+        },
+        {
+          "name": "List Attachments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/attachments?taskId={{taskId}}&page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["attachments"],
+              "query": [
+                { "key": "taskId", "value": "{{taskId}}" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Attachment",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/attachments/{{attachmentId}}", "host": ["{{baseUrl}}"], "path": ["attachments", "{{attachmentId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deliverables",
+      "item": [
+        {
+          "name": "Submit Deliverable",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('deliverableId', res.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "projectId", "value": "{{projectId}}", "type": "text" },
+                { "key": "title", "value": "Homepage Figma Prototype", "type": "text" },
+                { "key": "description", "value": "Initial desktop & mobile screens", "type": "text" },
+                { "key": "changeNote", "value": "Initial v1 submission", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/deliverables", "host": ["{{baseUrl}}"], "path": ["deliverables"] }
+          }
+        },
+        {
+          "name": "List Deliverables",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/deliverables?projectId={{projectId}}&page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["deliverables"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload Deliverable Version",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "changeNote", "value": "Addressed client spacing feedback", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/deliverables/{{deliverableId}}/versions", "host": ["{{baseUrl}}"], "path": ["deliverables", "{{deliverableId}}", "versions"] }
+          }
+        },
+        {
+          "name": "Review Deliverable",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"feedback\": \"Approved for production launch.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/deliverables/{{deliverableId}}/review", "host": ["{{baseUrl}}"], "path": ["deliverables", "{{deliverableId}}", "review"] }
+          }
+        },
+        {
+          "name": "Get Deliverable By ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/deliverables/{{deliverableId}}", "host": ["{{baseUrl}}"], "path": ["deliverables", "{{deliverableId}}"] }
           }
         }
       ]

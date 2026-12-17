@@ -1,6 +1,9 @@
 import { Router } from "express";
+import { AttachmentRoutes } from "../modules/attachments/attachments.route";
 import { AuthRoutes } from "../modules/auth/auth.route";
 import { ColumnRoutes } from "../modules/columns/column.route";
+import { CommentRoutes } from "../modules/comments/comments.route";
+import { DeliverableRoutes } from "../modules/deliverables/deliverables.route";
 import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
 import {
 	ProjectRoutes,
@@ -41,6 +44,18 @@ const moduleRoutes: IModuleRoute[] = [
 	{
 		path: "/tasks",
 		route: TaskRoutes,
+	},
+	{
+		path: "/comments",
+		route: CommentRoutes,
+	},
+	{
+		path: "/attachments",
+		route: AttachmentRoutes,
+	},
+	{
+		path: "/deliverables",
+		route: DeliverableRoutes,
 	},
 	{
 		path: "/",
