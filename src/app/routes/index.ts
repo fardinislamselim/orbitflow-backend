@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { OrganizationsRoutes } from "../module/organizations/organizations.route";
-import { WorkspacesRoutes } from "../module/workspaces/workspaces.route";
+import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
+import { WorkspacesRoutes } from "../modules/workspaces/workspaces.route";
 import { AuthRoutes } from "../modules/auth/auth.route";
 import { HealthRoutes } from "./health.route";
 
