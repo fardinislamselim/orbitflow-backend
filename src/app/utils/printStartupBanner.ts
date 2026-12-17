@@ -48,6 +48,7 @@ export const printStartupBanner = ({
 		`    ${ANSI.dim}Status     :${ANSI.reset} ${ANSI.green}${ANSI.bold}● ONLINE${ANSI.reset}`,
 		`    ${ANSI.dim}Environment:${ANSI.reset} ${ANSI.yellow}${env}${ANSI.reset}`,
 		`    ${ANSI.dim}Base URL   :${ANSI.reset} ${ANSI.cyan}${baseUrl}${ANSI.reset}`,
+		`    ${ANSI.dim}Swagger UI :${ANSI.reset} ${ANSI.cyan}http://localhost:${port}/api-docs${ANSI.reset}`,
 		`    ${ANSI.dim}Timestamp  :${ANSI.reset} ${formatTimestamp()}`,
 		"",
 		`  ${ANSI.bold}Infrastructure & Services${ANSI.reset}`,

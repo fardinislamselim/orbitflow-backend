@@ -26,10 +26,12 @@ const expiresInToMs = (value: string): number => {
 	return amount * unitMs[match[2]];
 };
 
+const isProduction = config.nodeEnv === "production";
+
 const cookieOptions: CookieOptions = {
 	httpOnly: true,
-	secure: config.nodeEnv !== "development",
-	sameSite: config.nodeEnv === "development" ? "lax" : "none",
+	secure: isProduction,
+	sameSite: isProduction ? "none" : "lax",
 };
 
 export const setAuthCookie = (res: Response, tokenInfo: AuthTokens) => {
