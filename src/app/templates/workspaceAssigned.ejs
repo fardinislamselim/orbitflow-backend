@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workspace Assigned - OrbitFlow</title>
+  <style>
+    body { font-family: Arial, sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; }
+    .email-card { max-width: 480px; background: #ffffff; padding: 30px; margin: auto; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); text-align: center; }
+    .brand { font-size: 24px; font-weight: bold; color: #2563eb; margin-bottom: 16px; }
+    .brand span { color: #0f172a; }
+    .title { font-size: 20px; font-weight: bold; color: #1e293b; margin-bottom: 12px; }
+    .message { color: #475569; font-size: 15px; line-height: 1.6; margin-bottom: 20px; }
+    .meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; text-align: left; font-size: 14px; color: #334155; margin-bottom: 20px; }
+    .footer { font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="email-card">
+    <div class="brand">Orbit<span>Flow</span></div>
+    <div class="title">Added to Workspace</div>
+    <div class="message">
+      Hello <strong><%= username %></strong>,<br>
+      You have been assigned to a workspace in <strong><%= organizationName %></strong>.
+    </div>
+    <div class="meta-box">
+      <div><strong>Workspace:</strong> <%= workspaceName %></div>
+      <div><strong>Type:</strong> <%= workspaceType %></div>
+    </div>
+    <div class="footer">&copy; 2026 OrbitFlow. All rights reserved.</div>
+  </div>
+</body>
+</html>

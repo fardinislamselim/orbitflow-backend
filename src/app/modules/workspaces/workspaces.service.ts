@@ -1,86 +1,113 @@
 import httpStatus from "http-status";
+import { ERROR_CODES, MESSAGES } from "@/app/constants";
+import logger from "@/app/lib/logger";
+import prisma from "@/app/lib/prisma";
+import AppError from "@/app/utils/AppError";
+import { sentEmail } from "@/app/utils/sentEmail";
 import {
 	MemberStatus,
 	OrganizationRole,
-	type Prisma,
+	Prisma,
 	WorkspaceType,
 } from "@/generated/prisma/client";
-import { ERROR_CODES, MESSAGES } from "@/app/constants";
-import logger from "@/app/lib/logger";
-import { sendEmail } from "@/app/lib/mailer";
-import prisma from "@/app/lib/prisma";
-import AppError from "@/app/utils/AppError";
-import { assertOrganizationAdmin } from "../organizations/organizations.service";
 import type {
 	AssignWorkspaceUserInput,
 	CreateWorkspaceInput,
+	IWorkspaceUser,
 	ListWorkspacesQuery,
 	UpdateWorkspaceInput,
 } from "./workspaces.interface";
 
-interface WorkspaceSettingsShape {
-	monthlyRetainerHours?: number;
-	memberIds?: string[];
-	clientIds?: string[];
-	[key: string]: unknown;
-}
+const CLIENT_ORG_ROLES: string[] = [
+	OrganizationRole.CLIENT_APPROVER,
+	OrganizationRole.CLIENT_VIEWER,
+];
 
 const workspaceSelect = {
 	id: true,
 	organizationId: true,
 	name: true,
+	slug: true,
 	type: true,
 	description: true,
+	monthlyRetainerHours: true,
+	isArchived: true,
 	settings: true,
 	createdAt: true,
 	updatedAt: true,
+	_count: {
+		select: {
+			members: true,
+			projects: true,
+		},
+	},
 } satisfies Prisma.WorkspaceSelect;
 
-const parseSettings = (settings: Prisma.JsonValue): WorkspaceSettingsShape => {
-	if (
-		typeof settings === "object" &&
-		settings !== null &&
-		!Array.isArray(settings)
-	) {
-		return { ...(settings as Record<string, unknown>) };
-	}
-	return {};
+const toSlug = (value: string): string => {
+	const slug = value
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+
+	return slug || "workspace";
 };
 
-const getStringArray = (value: unknown): string[] => {
-	if (!Array.isArray(value)) return [];
-	return value.filter((item): item is string => typeof item === "string");
-};
-
-const notifyWorkspaceAssignmentSafely = async (
+const sendWorkspaceEmailSafely = async (
 	email: string,
-	name: string,
+	username: string,
 	workspaceName: string,
-	roleLabel: "member" | "client",
+	workspaceType: WorkspaceType,
+	organizationName: string,
 ): Promise<void> => {
 	try {
-		await sendEmail(
+		await sentEmail(
+			"workspaceAssigned.ejs",
+			{
+				username,
+				workspaceName,
+				workspaceType,
+				organizationName,
+			},
 			email,
-			`You were added to ${workspaceName}`,
-			`<p>Hello ${name},</p><p>You have been assigned as a ${roleLabel} to the workspace <strong>${workspaceName}</strong>.</p>`,
+			`You were added to workspace "${workspaceName}"`,
 		);
 	} catch (error) {
-		logger.warn(
-			`Failed to send workspace assignment email to ${email}:`,
-			error,
-		);
+		logger.warn(`Failed to send workspace assignment email to ${email}:`, error);
 	}
 };
 
-const findWorkspace = async (workspaceId: string) => {
-	const workspace = await prisma.workspace.findUnique({
-		where: { id: workspaceId },
+const buildWorkspaceVisibilityWhere = (
+	user: IWorkspaceUser,
+): Prisma.WorkspaceWhereInput => {
+	if (user.isSuperAdmin || user.orgRole === OrganizationRole.ORG_ADMIN) {
+		return {};
+	}
+	if (user.orgRole && CLIENT_ORG_ROLES.includes(user.orgRole)) {
+		return {
+			type: WorkspaceType.CLIENT,
+			members: { some: { userId: user.id } },
+		};
+	}
+	return {
+		members: { some: { userId: user.id } },
+	};
+};
+
+const findWorkspaceInOrg = async (
+	organizationId: string,
+	workspaceId: string,
+) => {
+	const workspace = await prisma.workspace.findFirst({
+		where: { id: workspaceId, organizationId },
 		select: {
 			id: true,
 			organizationId: true,
 			name: true,
 			type: true,
-			settings: true,
+			monthlyRetainerHours: true,
+			organization: { select: { name: true } },
 		},
 	});
 	if (!workspace) {
@@ -93,56 +120,124 @@ const findWorkspace = async (workspaceId: string) => {
 	return workspace;
 };
 
-const assertWorkspaceType = (
-	actualType: WorkspaceType,
-	requiredType: WorkspaceType,
-) => {
-	if (actualType !== requiredType) {
-		throw new AppError(
-			httpStatus.BAD_REQUEST,
-			`This operation is only available for ${requiredType.toLowerCase()} workspaces.`,
-			ERROR_CODES.BAD_REQUEST,
-		);
-	}
-};
-
 export const createWorkspace = async (
+	organizationId: string,
 	input: CreateWorkspaceInput,
 	userId: string,
 ) => {
-	await assertOrganizationAdmin(input.organizationId, userId);
+	const baseSlug = toSlug(input.name);
 
-	const settings: Prisma.InputJsonObject =
-		input.type === WorkspaceType.CLIENT
-			? {
-					monthlyRetainerHours: input.monthlyRetainerHours,
-					clientIds: [],
-				}
-			: {
-					memberIds: [userId],
-				};
+	for (let suffix = 1; suffix <= 100; suffix += 1) {
+		const slug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+		try {
+			return await prisma.$transaction(async (tx) => {
+				return tx.workspace.create({
+					data: {
+						organizationId,
+						name: input.name,
+						slug,
+						type: input.type,
+						description: input.description,
+						monthlyRetainerHours:
+							input.type === WorkspaceType.CLIENT
+								? input.monthlyRetainerHours
+								: null,
+						members: {
+							create: {
+								userId,
+							},
+						},
+					},
+					select: workspaceSelect,
+				});
+			});
+		} catch (error) {
+			if (
+				error instanceof Prisma.PrismaClientKnownRequestError &&
+				error.code === "P2002"
+			) {
+				continue;
+			}
+			throw error;
+		}
+	}
 
-	return prisma.workspace.create({
-		data: {
-			organizationId: input.organizationId,
-			name: input.name,
-			type: input.type,
-			description: input.description,
-			settings,
-		},
+	throw new AppError(
+		httpStatus.CONFLICT,
+		"Could not generate a unique workspace slug.",
+		ERROR_CODES.DUPLICATE_ENTRY,
+	);
+};
+
+export const listWorkspaces = async (
+	organizationId: string,
+	query: ListWorkspacesQuery,
+	user: IWorkspaceUser,
+) => {
+	const isClient = Boolean(
+		!user.isSuperAdmin &&
+			user.orgRole &&
+			CLIENT_ORG_ROLES.includes(user.orgRole),
+	);
+
+	// Client roles can never query INTERNAL workspaces
+	if (isClient && query.type === WorkspaceType.INTERNAL) {
+		return [];
+	}
+
+	const where: Prisma.WorkspaceWhereInput = {
+		organizationId,
+		isArchived: query.isArchived ?? false,
+		...buildWorkspaceVisibilityWhere(user),
+		...(query.type && { type: query.type }),
+		...(query.search && {
+			OR: [
+				{ name: { contains: query.search, mode: "insensitive" } },
+				{ description: { contains: query.search, mode: "insensitive" } },
+			],
+		}),
+	};
+
+	return prisma.workspace.findMany({
+		where,
+		orderBy: { createdAt: "desc" },
 		select: workspaceSelect,
 	});
 };
 
-export const listWorkspaces = async (
-	query: ListWorkspacesQuery,
-	userId: string,
+export const getWorkspaceById = async (
+	organizationId: string,
+	workspaceId: string,
+	user: IWorkspaceUser,
 ) => {
-	const organization = await prisma.organization.findUnique({
-		where: { id: query.organizationId },
-		select: { id: true },
+	const workspace = await prisma.workspace.findFirst({
+		where: {
+			id: workspaceId,
+			organizationId,
+			...buildWorkspaceVisibilityWhere(user),
+		},
+		select: {
+			...workspaceSelect,
+			members: {
+				orderBy: { createdAt: "asc" },
+				select: {
+					id: true,
+					userId: true,
+					createdAt: true,
+					user: {
+						select: {
+							id: true,
+							name: true,
+							email: true,
+							avatar: true,
+						},
+					},
+				},
+			},
+		},
 	});
-	if (!organization) {
+
+	if (!workspace) {
 		throw new AppError(
 			httpStatus.NOT_FOUND,
 			MESSAGES.COMMON.NOT_FOUND,
@@ -150,77 +245,21 @@ export const listWorkspaces = async (
 		);
 	}
 
-	const organizationMembership = await prisma.organizationMember.findUnique({
-		where: {
-			organizationId_userId: {
-				organizationId: query.organizationId,
-				userId,
-			},
-		},
-		select: { role: true, status: true },
-	});
-
-	const hasActiveOrganizationMembership =
-		organizationMembership?.status === MemberStatus.ACTIVE;
-	const isOrganizationAdmin =
-		hasActiveOrganizationMembership &&
-		organizationMembership.role === OrganizationRole.ORG_ADMIN;
-
-	const workspaces = await prisma.workspace.findMany({
-		where: {
-			organizationId: query.organizationId,
-			...(query.type && { type: query.type }),
-		},
-		orderBy: { createdAt: "desc" },
-		select: {
-			...workspaceSelect,
-			projects: {
-				where: { deletedAt: null },
-				select: {
-					members: {
-						where: { userId },
-						select: { userId: true },
-					},
-				},
-			},
-		},
-	});
-
-	if (isOrganizationAdmin) {
-		return workspaces.map(({ projects: _projects, ...workspace }) => workspace);
-	}
-
-	// Non-admin users see workspaces they are assigned to via settings or ProjectMember
-	return workspaces
-		.filter((workspace) => {
-			const settings = parseSettings(workspace.settings);
-			const isProjectMember = workspace.projects.some(
-				(project) => project.members.length > 0,
-			);
-			if (workspace.type === WorkspaceType.INTERNAL) {
-				if (!hasActiveOrganizationMembership) return false;
-				return (
-					isProjectMember || getStringArray(settings.memberIds).includes(userId)
-				);
-			}
-			return (
-				isProjectMember || getStringArray(settings.clientIds).includes(userId)
-			);
-		})
-		.map(({ projects: _projects, ...workspace }) => workspace);
+	return workspace;
 };
 
 export const updateWorkspace = async (
+	organizationId: string,
 	workspaceId: string,
-	userId: string,
 	input: UpdateWorkspaceInput,
 ) => {
-	const workspace = await findWorkspace(workspaceId);
-	await assertOrganizationAdmin(workspace.organizationId, userId);
+	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
+	const effectiveType = input.type ?? workspace.type;
 
 	if (
 		input.monthlyRetainerHours !== undefined &&
-		workspace.type !== WorkspaceType.CLIENT
+		input.monthlyRetainerHours !== null &&
+		effectiveType !== WorkspaceType.CLIENT
 	) {
 		throw new AppError(
 			httpStatus.BAD_REQUEST,
@@ -229,49 +268,44 @@ export const updateWorkspace = async (
 		);
 	}
 
-	const currentSettings = parseSettings(workspace.settings);
-	const nextSettings: WorkspaceSettingsShape = {
-		...currentSettings,
-		...(input.monthlyRetainerHours !== undefined && {
-			monthlyRetainerHours: input.monthlyRetainerHours,
-		}),
-	};
-
-	const data: Prisma.WorkspaceUpdateInput = {
-		...(input.name !== undefined && { name: input.name }),
-		...(input.description !== undefined && {
-			description: input.description,
-		}),
-		...(input.monthlyRetainerHours !== undefined && {
-			settings: nextSettings as Prisma.InputJsonValue,
-		}),
-	};
+	const nextRetainerHours =
+		effectiveType === WorkspaceType.INTERNAL
+			? null
+			: input.monthlyRetainerHours !== undefined
+				? input.monthlyRetainerHours
+				: workspace.monthlyRetainerHours;
 
 	return prisma.workspace.update({
 		where: { id: workspaceId },
-		data,
+		data: {
+			...(input.name !== undefined && { name: input.name }),
+			...(input.description !== undefined && {
+				description: input.description,
+			}),
+			...(input.type !== undefined && { type: input.type }),
+			...(input.isArchived !== undefined && { isArchived: input.isArchived }),
+			monthlyRetainerHours: nextRetainerHours,
+		},
 		select: workspaceSelect,
 	});
 };
 
 export const assignWorkspaceMember = async (
+	organizationId: string,
 	workspaceId: string,
-	actingUserId: string,
 	input: AssignWorkspaceUserInput,
 ) => {
-	const workspace = await findWorkspace(workspaceId);
-	await assertOrganizationAdmin(workspace.organizationId, actingUserId);
-	assertWorkspaceType(workspace.type, WorkspaceType.INTERNAL);
+	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
 	const organizationMembership = await prisma.organizationMember.findUnique({
 		where: {
 			organizationId_userId: {
-				organizationId: workspace.organizationId,
+				organizationId,
 				userId: input.userId,
 			},
 		},
 		select: {
-			userId: true,
+			role: true,
 			status: true,
 			user: { select: { email: true, name: true } },
 		},
@@ -282,14 +316,32 @@ export const assignWorkspaceMember = async (
 	) {
 		throw new AppError(
 			httpStatus.BAD_REQUEST,
-			"Workspace members must belong to the organization.",
+			"Workspace members must belong to the active organization.",
 			ERROR_CODES.BAD_REQUEST,
 		);
 	}
 
-	const settings = parseSettings(workspace.settings);
-	const memberIds = getStringArray(settings.memberIds);
-	if (memberIds.includes(input.userId)) {
+	if (
+		workspace.type === WorkspaceType.INTERNAL &&
+		CLIENT_ORG_ROLES.includes(organizationMembership.role)
+	) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"Client-role users cannot be assigned to an internal workspace.",
+			ERROR_CODES.CLIENT_SCOPE_DENIED,
+		);
+	}
+
+	const existing = await prisma.workspaceMember.findUnique({
+		where: {
+			workspaceId_userId: {
+				workspaceId,
+				userId: input.userId,
+			},
+		},
+		select: { id: true },
+	});
+	if (existing) {
 		throw new AppError(
 			httpStatus.CONFLICT,
 			"User is already assigned to this workspace.",
@@ -297,39 +349,47 @@ export const assignWorkspaceMember = async (
 		);
 	}
 
-	const nextSettings: WorkspaceSettingsShape = {
-		...settings,
-		memberIds: [...memberIds, input.userId],
-	};
-
-	const updated = await prisma.workspace.update({
-		where: { id: workspaceId },
-		data: { settings: nextSettings as Prisma.InputJsonValue },
-		select: workspaceSelect,
+	const membership = await prisma.workspaceMember.create({
+		data: {
+			workspaceId,
+			organizationId,
+			userId: input.userId,
+		},
+		select: {
+			id: true,
+			workspaceId: true,
+			organizationId: true,
+			userId: true,
+			createdAt: true,
+		},
 	});
 
-	await notifyWorkspaceAssignmentSafely(
+	await sendWorkspaceEmailSafely(
 		organizationMembership.user.email,
 		organizationMembership.user.name,
 		workspace.name,
-		"member",
+		workspace.type,
+		workspace.organization.name,
 	);
 
-	return updated;
+	return membership;
 };
 
 export const removeWorkspaceMember = async (
+	organizationId: string,
 	workspaceId: string,
-	actingUserId: string,
 	targetUserId: string,
 ) => {
-	const workspace = await findWorkspace(workspaceId);
-	await assertOrganizationAdmin(workspace.organizationId, actingUserId);
-	assertWorkspaceType(workspace.type, WorkspaceType.INTERNAL);
+	await findWorkspaceInOrg(organizationId, workspaceId);
 
-	const settings = parseSettings(workspace.settings);
-	const memberIds = getStringArray(settings.memberIds);
-	if (!memberIds.includes(targetUserId)) {
+	const removed = await prisma.workspaceMember.deleteMany({
+		where: {
+			workspaceId,
+			organizationId,
+			userId: targetUserId,
+		},
+	});
+	if (removed.count === 0) {
 		throw new AppError(
 			httpStatus.NOT_FOUND,
 			"Workspace member not found.",
@@ -337,107 +397,14 @@ export const removeWorkspaceMember = async (
 		);
 	}
 
-	const nextSettings: WorkspaceSettingsShape = {
-		...settings,
-		memberIds: memberIds.filter((id) => id !== targetUserId),
-	};
-
-	return prisma.workspace.update({
-		where: { id: workspaceId },
-		data: { settings: nextSettings as Prisma.InputJsonValue },
-		select: workspaceSelect,
-	});
-};
-
-export const assignWorkspaceClient = async (
-	workspaceId: string,
-	actingUserId: string,
-	input: AssignWorkspaceUserInput,
-) => {
-	const workspace = await findWorkspace(workspaceId);
-	await assertOrganizationAdmin(workspace.organizationId, actingUserId);
-	assertWorkspaceType(workspace.type, WorkspaceType.CLIENT);
-
-	const client = await prisma.user.findUnique({
-		where: { id: input.userId },
-		select: { id: true, email: true, name: true },
-	});
-	if (!client) {
-		throw new AppError(
-			httpStatus.NOT_FOUND,
-			"Client user not found.",
-			ERROR_CODES.NOT_FOUND,
-		);
-	}
-
-	const settings = parseSettings(workspace.settings);
-	const clientIds = getStringArray(settings.clientIds);
-	if (clientIds.includes(input.userId)) {
-		throw new AppError(
-			httpStatus.CONFLICT,
-			"Client is already assigned to this workspace.",
-			ERROR_CODES.DUPLICATE_ENTRY,
-		);
-	}
-
-	const nextSettings: WorkspaceSettingsShape = {
-		...settings,
-		clientIds: [...clientIds, input.userId],
-	};
-
-	const updated = await prisma.workspace.update({
-		where: { id: workspaceId },
-		data: { settings: nextSettings as Prisma.InputJsonValue },
-		select: workspaceSelect,
-	});
-
-	await notifyWorkspaceAssignmentSafely(
-		client.email,
-		client.name,
-		workspace.name,
-		"client",
-	);
-
-	return updated;
-};
-
-export const removeWorkspaceClient = async (
-	workspaceId: string,
-	actingUserId: string,
-	targetUserId: string,
-) => {
-	const workspace = await findWorkspace(workspaceId);
-	await assertOrganizationAdmin(workspace.organizationId, actingUserId);
-	assertWorkspaceType(workspace.type, WorkspaceType.CLIENT);
-
-	const settings = parseSettings(workspace.settings);
-	const clientIds = getStringArray(settings.clientIds);
-	if (!clientIds.includes(targetUserId)) {
-		throw new AppError(
-			httpStatus.NOT_FOUND,
-			"Workspace client not found.",
-			ERROR_CODES.NOT_FOUND,
-		);
-	}
-
-	const nextSettings: WorkspaceSettingsShape = {
-		...settings,
-		clientIds: clientIds.filter((id) => id !== targetUserId),
-	};
-
-	return prisma.workspace.update({
-		where: { id: workspaceId },
-		data: { settings: nextSettings as Prisma.InputJsonValue },
-		select: workspaceSelect,
-	});
+	return { workspaceId, userId: targetUserId };
 };
 
 export const workspacesServices = {
 	createWorkspace,
 	listWorkspaces,
+	getWorkspaceById,
 	updateWorkspace,
 	assignWorkspaceMember,
 	removeWorkspaceMember,
-	assignWorkspaceClient,
-	removeWorkspaceClient,
 };

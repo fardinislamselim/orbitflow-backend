@@ -7,6 +7,11 @@ import { OrganizationRole } from "@/generated/prisma/enums";
 import { workspacesControllers } from "./workspaces.controller";
 import { workspacesValidations } from "./workspaces.validation";
 
+const MANAGER_ROLES: OrganizationRole[] = [
+	OrganizationRole.ORG_ADMIN,
+	OrganizationRole.PROJECT_MANAGER,
+];
+
 const router = Router();
 
 router.use(authGuard(), tenantGuard);
@@ -19,44 +24,36 @@ router.get(
 
 router.post(
 	"/",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
+	rbacGuard(...MANAGER_ROLES),
 	validateRequest(workspacesValidations.createWorkspaceSchema),
 	workspacesControllers.createWorkspace,
 );
 
+router.get(
+	"/:workspaceId",
+	validateRequest(workspacesValidations.getWorkspaceByIdSchema),
+	workspacesControllers.getWorkspaceById,
+);
+
 router.patch(
 	"/:workspaceId",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
+	rbacGuard(...MANAGER_ROLES),
 	validateRequest(workspacesValidations.updateWorkspaceSchema),
 	workspacesControllers.updateWorkspace,
 );
 
 router.post(
 	"/:workspaceId/members",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
+	rbacGuard(...MANAGER_ROLES),
 	validateRequest(workspacesValidations.assignWorkspaceUserSchema),
 	workspacesControllers.assignWorkspaceMember,
 );
 
 router.delete(
 	"/:workspaceId/members/:userId",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
+	rbacGuard(...MANAGER_ROLES),
 	validateRequest(workspacesValidations.removeWorkspaceUserSchema),
 	workspacesControllers.removeWorkspaceMember,
-);
-
-router.post(
-	"/:workspaceId/clients",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
-	validateRequest(workspacesValidations.assignWorkspaceUserSchema),
-	workspacesControllers.assignWorkspaceClient,
-);
-
-router.delete(
-	"/:workspaceId/clients/:userId",
-	rbacGuard(OrganizationRole.ORG_ADMIN, OrganizationRole.PROJECT_MANAGER),
-	validateRequest(workspacesValidations.removeWorkspaceUserSchema),
-	workspacesControllers.removeWorkspaceClient,
 );
 
 export const WorkspacesRoutes = router;

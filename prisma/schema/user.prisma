@@ -12,6 +12,7 @@ model User {
   authAccounts         AuthAccount[]
   createdOrganizations Organization[]       @relation("OrganizationCreatedBy")
   organizationMembers  OrganizationMember[]
+  workspaceMembers     WorkspaceMember[]
   sentInvitations      Invitation[]         @relation("InvitationInvitedBy")
   createdProjects      Project[]            @relation("ProjectCreatedBy")
   projectMembers       ProjectMember[]

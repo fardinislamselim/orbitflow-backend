@@ -232,6 +232,14 @@
           }
         },
         {
+          "name": "Get Organization By ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/organizations/{{organizationId}}", "host": ["{{baseUrl}}"], "path": ["organizations", "{{organizationId}}"] }
+          }
+        },
+        {
           "name": "Update Organization",
           "request": {
             "method": "PATCH",
@@ -294,7 +302,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"organizationId\": \"{{organizationId}}\",\n  \"name\": \"Acme Corp Retainer\",\n  \"type\": \"CLIENT\",\n  \"description\": \"Client delivery workspace\",\n  \"monthlyRetainerHours\": 80\n}"
+              "raw": "{\n  \"name\": \"Acme Corp Retainer\",\n  \"type\": \"CLIENT\",\n  \"description\": \"Client delivery workspace\",\n  \"monthlyRetainerHours\": 80\n}"
             },
             "url": { "raw": "{{baseUrl}}/workspaces", "host": ["{{baseUrl}}"], "path": ["workspaces"] }
           }
@@ -305,11 +313,18 @@
             "method": "GET",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "url": {
-              "raw": "{{baseUrl}}/workspaces?organizationId={{organizationId}}",
+              "raw": "{{baseUrl}}/workspaces",
               "host": ["{{baseUrl}}"],
-              "path": ["workspaces"],
-              "query": [{ "key": "organizationId", "value": "{{organizationId}}" }]
+              "path": ["workspaces"]
             }
+          }
+        },
+        {
+          "name": "Get Workspace By ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}"] }
           }
         },
         {
@@ -342,26 +357,6 @@
             "method": "DELETE",
             "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
             "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/members/{{userId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "members", "{{userId}}"] }
-          }
-        },
-        {
-          "name": "Assign Workspace Client",
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "x-organization-id", "value": "{{organizationId}}" }
-            ],
-            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\"\n}" },
-            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "clients"] }
-          }
-        },
-        {
-          "name": "Remove Workspace Client",
-          "request": {
-            "method": "DELETE",
-            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
-            "url": { "raw": "{{baseUrl}}/workspaces/{{workspaceId}}/clients/{{userId}}", "host": ["{{baseUrl}}"], "path": ["workspaces", "{{workspaceId}}", "clients", "{{userId}}"] }
           }
         }
       ]

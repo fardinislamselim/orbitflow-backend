@@ -1,8 +1,8 @@
 import type { WorkspaceType } from "@/generated/prisma/client";
 
 interface CreateWorkspaceBaseInput {
-	organizationId: string;
 	name: string;
+	slug?: string;
 	description?: string | null;
 }
 
@@ -16,17 +16,21 @@ export interface CreateClientWorkspaceInput extends CreateWorkspaceBaseInput {
 }
 
 export type CreateWorkspaceInput =
-	CreateInternalWorkspaceInput | CreateClientWorkspaceInput;
+	| CreateInternalWorkspaceInput
+	| CreateClientWorkspaceInput;
 
 export interface UpdateWorkspaceInput {
 	name?: string;
 	description?: string | null;
-	monthlyRetainerHours?: number;
+	type?: WorkspaceType;
+	monthlyRetainerHours?: number | null;
+	isArchived?: boolean;
 }
 
 export interface ListWorkspacesQuery {
-	organizationId: string;
 	type?: WorkspaceType;
+	search?: string;
+	isArchived?: boolean;
 }
 
 export interface WorkspaceParams {
@@ -35,4 +39,10 @@ export interface WorkspaceParams {
 
 export interface AssignWorkspaceUserInput {
 	userId: string;
+}
+
+export interface IWorkspaceUser {
+	id: string;
+	isSuperAdmin: boolean;
+	orgRole?: string;
 }

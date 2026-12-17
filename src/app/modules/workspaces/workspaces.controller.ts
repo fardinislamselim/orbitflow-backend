@@ -3,13 +3,22 @@ import httpStatus from "http-status";
 import { MESSAGES } from "@/app/constants";
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
+import { PlatformRole } from "@/generated/prisma/enums";
 import type { ListWorkspacesQuery } from "./workspaces.interface";
 import { workspacesServices } from "./workspaces.service";
+import { listWorkspacesQuerySchema } from "./workspaces.validation";
+
+const getWorkspaceUser = (req: Request) => ({
+	id: req.user!.id,
+	isSuperAdmin: req.user!.role === PlatformRole.SUPER_ADMIN,
+	orgRole: req.orgRole,
+});
 
 const createWorkspace = catchAsync(async (req: Request, res: Response) => {
 	const workspace = await workspacesServices.createWorkspace(
+		req.organizationId!,
 		req.body,
-		req.user!.userId,
+		req.user!.id,
 	);
 
 	sendResponse(res, {
@@ -21,10 +30,11 @@ const createWorkspace = catchAsync(async (req: Request, res: Response) => {
 });
 
 const listWorkspaces = catchAsync(async (req: Request, res: Response) => {
-	const query = req.query as unknown as ListWorkspacesQuery;
+	const query: ListWorkspacesQuery = listWorkspacesQuerySchema.parse(req.query);
 	const workspaces = await workspacesServices.listWorkspaces(
+		req.organizationId!,
 		query,
-		req.user!.userId,
+		getWorkspaceUser(req),
 	);
 
 	sendResponse(res, {
@@ -35,11 +45,26 @@ const listWorkspaces = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const getWorkspaceById = catchAsync(async (req: Request, res: Response) => {
+	const workspace = await workspacesServices.getWorkspaceById(
+		req.organizationId!,
+		req.params.workspaceId as string,
+		getWorkspaceUser(req),
+	);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: MESSAGES.WORKSPACE.FETCHED,
+		data: workspace,
+	});
+});
+
 const updateWorkspace = catchAsync(async (req: Request, res: Response) => {
 	const workspaceId = req.params.workspaceId as string;
 	const workspace = await workspacesServices.updateWorkspace(
+		req.organizationId!,
 		workspaceId,
-		req.user!.userId,
 		req.body,
 	);
 
@@ -54,9 +79,9 @@ const updateWorkspace = catchAsync(async (req: Request, res: Response) => {
 const assignWorkspaceMember = catchAsync(
 	async (req: Request, res: Response) => {
 		const workspaceId = req.params.workspaceId as string;
-		const workspace = await workspacesServices.assignWorkspaceMember(
+		const membership = await workspacesServices.assignWorkspaceMember(
+			req.organizationId!,
 			workspaceId,
-			req.user!.userId,
 			req.body,
 		);
 
@@ -64,7 +89,7 @@ const assignWorkspaceMember = catchAsync(
 			statusCode: httpStatus.CREATED,
 			success: true,
 			message: MESSAGES.WORKSPACE.MEMBER_ADDED,
-			data: workspace,
+			data: membership,
 		});
 	},
 );
@@ -73,9 +98,9 @@ const removeWorkspaceMember = catchAsync(
 	async (req: Request, res: Response) => {
 		const workspaceId = req.params.workspaceId as string;
 		const userId = req.params.userId as string;
-		const workspace = await workspacesServices.removeWorkspaceMember(
+		const result = await workspacesServices.removeWorkspaceMember(
+			req.organizationId!,
 			workspaceId,
-			req.user!.userId,
 			userId,
 		);
 
@@ -83,44 +108,7 @@ const removeWorkspaceMember = catchAsync(
 			statusCode: httpStatus.OK,
 			success: true,
 			message: MESSAGES.WORKSPACE.MEMBER_REMOVED,
-			data: workspace,
-		});
-	},
-);
-
-const assignWorkspaceClient = catchAsync(
-	async (req: Request, res: Response) => {
-		const workspaceId = req.params.workspaceId as string;
-		const workspace = await workspacesServices.assignWorkspaceClient(
-			workspaceId,
-			req.user!.userId,
-			req.body,
-		);
-
-		sendResponse(res, {
-			statusCode: httpStatus.CREATED,
-			success: true,
-			message: MESSAGES.WORKSPACE.CLIENT_ASSIGNED,
-			data: workspace,
-		});
-	},
-);
-
-const removeWorkspaceClient = catchAsync(
-	async (req: Request, res: Response) => {
-		const workspaceId = req.params.workspaceId as string;
-		const userId = req.params.userId as string;
-		const workspace = await workspacesServices.removeWorkspaceClient(
-			workspaceId,
-			req.user!.userId,
-			userId,
-		);
-
-		sendResponse(res, {
-			statusCode: httpStatus.OK,
-			success: true,
-			message: MESSAGES.WORKSPACE.MEMBER_REMOVED,
-			data: workspace,
+			data: result,
 		});
 	},
 );
@@ -128,9 +116,8 @@ const removeWorkspaceClient = catchAsync(
 export const workspacesControllers = {
 	createWorkspace,
 	listWorkspaces,
+	getWorkspaceById,
 	updateWorkspace,
 	assignWorkspaceMember,
 	removeWorkspaceMember,
-	assignWorkspaceClient,
-	removeWorkspaceClient,
 };

@@ -198,6 +198,9 @@ components:
           minLength: 1
           maxLength: 150
           example: DevForge Studio
+        slug:
+          type: string
+          example: devforge-studio
         logo:
           type: string
           format: uri
@@ -216,6 +219,9 @@ components:
           minLength: 1
           maxLength: 150
           example: DevForge Digital
+        slug:
+          type: string
+          example: devforge-digital
         logo:
           type: string
           format: uri
@@ -224,6 +230,9 @@ components:
           type: string
           maxLength: 2000
           nullable: true
+        isArchived:
+          type: boolean
+          example: false
 
     UpdateOrganizationMemberRoleRequest:
       type: object
@@ -243,11 +252,8 @@ components:
     CreateWorkspaceRequest:
       oneOf:
         - type: object
-          required: [organizationId, name, type]
+          required: [name, type]
           properties:
-            organizationId:
-              type: string
-              format: uuid
             name:
               type: string
               minLength: 1
@@ -260,11 +266,8 @@ components:
               type: string
               nullable: true
         - type: object
-          required: [organizationId, name, type, monthlyRetainerHours]
+          required: [name, type, monthlyRetainerHours]
           properties:
-            organizationId:
-              type: string
-              format: uuid
             name:
               type: string
               minLength: 1
@@ -278,7 +281,7 @@ components:
               nullable: true
             monthlyRetainerHours:
               type: number
-              minimum: 0
+              minimum: 0.01
               example: 80
 
     UpdateWorkspaceRequest:
@@ -291,10 +294,17 @@ components:
         description:
           type: string
           nullable: true
+        type:
+          type: string
+          enum: [INTERNAL, CLIENT]
         monthlyRetainerHours:
           type: number
-          minimum: 0
+          minimum: 0.01
+          nullable: true
           example: 100
+        isArchived:
+          type: boolean
+          example: false
 
     AssignWorkspaceUserRequest:
       type: object
@@ -1003,7 +1013,31 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
-  /organizations/{organizationId}:
+  /organizations/{orgId}:
+    get:
+      tags: [Organizations]
+      summary: Get single organization details and active members
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: orgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Organization details fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags: [Organizations]
       summary: Update an organization (ORG_ADMIN / SUPER_ADMIN)
@@ -1011,7 +1045,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: organizationId
+        - name: orgId
           in: path
           required: true
           schema:
@@ -1028,9 +1062,13 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 150
+                slug:
+                  type: string
                 description:
                   type: string
                   maxLength: 2000
+                isArchived:
+                  type: boolean
                 logo:
                   type: string
                   format: binary
@@ -1049,7 +1087,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /organizations/{organizationId}/members/{userId}/role:
+  /organizations/{orgId}/members/{userId}/role:
     patch:
       tags: [Organizations]
       summary: Update a member's role (ORG_ADMIN / SUPER_ADMIN)
@@ -1057,7 +1095,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: organizationId
+        - name: orgId
           in: path
           required: true
           schema:
@@ -1087,7 +1125,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /organizations/{organizationId}/members/{userId}:
+  /organizations/{orgId}/members/{userId}:
     delete:
       tags: [Organizations]
       summary: Remove a member from an organization (ORG_ADMIN / SUPER_ADMIN)
@@ -1095,7 +1133,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: organizationId
+        - name: orgId
           in: path
           required: true
           schema:
@@ -1149,17 +1187,20 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: organizationId
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uuid
         - name: type
           in: query
           schema:
             type: string
             enum: [INTERNAL, CLIENT]
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: isArchived
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         '200':
           description: Workspaces fetched
@@ -1169,6 +1210,28 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
 
   /workspaces/{workspaceId}:
+    get:
+      tags: [Workspaces]
+      summary: Get single workspace details and members
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Workspace fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags: [Workspaces]
       summary: Update a workspace (ORG_ADMIN / PROJECT_MANAGER)
@@ -1227,7 +1290,7 @@ paths:
   /workspaces/{workspaceId}/members/{userId}:
     delete:
       tags: [Workspaces]
-      summary: Remove a member from an internal workspace (ORG_ADMIN / PROJECT_MANAGER)
+      summary: Remove a member or client from a workspace (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -1247,62 +1310,6 @@ paths:
       responses:
         '200':
           description: Member removed from workspace
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiSuccessResponse'
-
-  /workspaces/{workspaceId}/clients:
-    post:
-      tags: [Workspaces]
-      summary: Assign a client user to a client workspace (ORG_ADMIN / PROJECT_MANAGER)
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: workspaceId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssignWorkspaceUserRequest'
-      responses:
-        '201':
-          description: Client assigned to workspace
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiSuccessResponse'
-
-  /workspaces/{workspaceId}/clients/{userId}:
-    delete:
-      tags: [Workspaces]
-      summary: Remove a client user from a client workspace (ORG_ADMIN / PROJECT_MANAGER)
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/OrganizationIdHeader'
-        - name: workspaceId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: userId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Client removed from workspace
           content:
             application/json:
               schema:

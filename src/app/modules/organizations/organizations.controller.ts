@@ -9,7 +9,7 @@ const createOrganization = catchAsync(async (req: Request, res: Response) => {
 	const logoBuffer = req.file?.buffer;
 	const organization = await organizationsServices.createOrganization(
 		req.body,
-		req.user!.userId,
+		req.user!.id,
 		logoBuffer,
 	);
 
@@ -23,7 +23,7 @@ const createOrganization = catchAsync(async (req: Request, res: Response) => {
 
 const getMyOrganizations = catchAsync(async (req: Request, res: Response) => {
 	const organizations = await organizationsServices.getMyOrganizations(
-		req.user!.userId,
+		req.user!.id,
 	);
 
 	sendResponse(res, {
@@ -34,12 +34,23 @@ const getMyOrganizations = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const getOrganizationById = catchAsync(async (req: Request, res: Response) => {
+	const organization = await organizationsServices.getOrganizationById(
+		req.organizationId!,
+	);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: MESSAGES.ORG.FETCHED,
+		data: organization,
+	});
+});
+
 const updateOrganization = catchAsync(async (req: Request, res: Response) => {
-	const organizationId = req.params.organizationId as string;
 	const logoBuffer = req.file?.buffer;
 	const organization = await organizationsServices.updateOrganization(
-		organizationId,
-		req.user!.userId,
+		req.organizationId!,
 		req.body ?? {},
 		logoBuffer,
 	);
@@ -53,11 +64,9 @@ const updateOrganization = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updateMemberRole = catchAsync(async (req: Request, res: Response) => {
-	const organizationId = req.params.organizationId as string;
 	const userId = req.params.userId as string;
 	const membership = await organizationsServices.updateMemberRole(
-		organizationId,
-		req.user!.userId,
+		req.organizationId!,
 		userId,
 		req.body.role,
 	);
@@ -72,11 +81,9 @@ const updateMemberRole = catchAsync(async (req: Request, res: Response) => {
 
 const removeOrganizationMember = catchAsync(
 	async (req: Request, res: Response) => {
-		const organizationId = req.params.organizationId as string;
 		const userId = req.params.userId as string;
 		const membership = await organizationsServices.removeOrganizationMember(
-			organizationId,
-			req.user!.userId,
+			req.organizationId!,
 			userId,
 		);
 
@@ -92,6 +99,7 @@ const removeOrganizationMember = catchAsync(
 export const organizationsControllers = {
 	createOrganization,
 	getMyOrganizations,
+	getOrganizationById,
 	updateOrganization,
 	updateMemberRole,
 	removeOrganizationMember,

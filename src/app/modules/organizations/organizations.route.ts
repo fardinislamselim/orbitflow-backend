@@ -21,8 +21,15 @@ router.post(
 
 router.get("/my", organizationsControllers.getMyOrganizations);
 
+router.get(
+	"/:orgId",
+	tenantGuard,
+	validateRequest(organizationsValidations.getOrganizationByIdSchema),
+	organizationsControllers.getOrganizationById,
+);
+
 router.patch(
-	"/:organizationId",
+	"/:orgId",
 	tenantGuard,
 	rbacGuard(OrganizationRole.ORG_ADMIN, PlatformRole.SUPER_ADMIN),
 	upload.single("logo"),
@@ -31,7 +38,7 @@ router.patch(
 );
 
 router.patch(
-	"/:organizationId/members/:userId/role",
+	"/:orgId/members/:userId/role",
 	tenantGuard,
 	rbacGuard(OrganizationRole.ORG_ADMIN, PlatformRole.SUPER_ADMIN),
 	validateRequest(organizationsValidations.updateMemberRoleSchema),
@@ -39,7 +46,7 @@ router.patch(
 );
 
 router.delete(
-	"/:organizationId/members/:userId",
+	"/:orgId/members/:userId",
 	tenantGuard,
 	rbacGuard(OrganizationRole.ORG_ADMIN, PlatformRole.SUPER_ADMIN),
 	validateRequest(organizationsValidations.removeMemberSchema),
