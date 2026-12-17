@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { OrganizationsRoutes } from "../module/organizations/organizations.route";
 import { WorkspacesRoutes } from "../module/workspaces/workspaces.route";
+import { AuthRoutes } from "../modules/auth/auth.route";
 import { HealthRoutes } from "./health.route";
 
 interface IModuleRoute {
@@ -16,6 +17,10 @@ const moduleRoutes: IModuleRoute[] = [
 		route: HealthRoutes,
 	},
 	{
+		path: "/auth",
+		route: AuthRoutes,
+	},
+	{
 		path: "/organizations",
 		route: OrganizationsRoutes,
 	},
@@ -24,9 +29,7 @@ const moduleRoutes: IModuleRoute[] = [
 		route: WorkspacesRoutes,
 	},
 	// Future module routes:
-	// { path: '/auth', route: AuthRoutes },
 	// { path: '/orgs', route: OrgRoutes },
-	// { path: '/workspaces', route: WorkspaceRoutes },
 	// { path: '/projects', route: ProjectRoutes },
 	// { path: '/tasks', route: TaskRoutes },
 	// { path: '/deliverables', route: DeliverableRoutes },
