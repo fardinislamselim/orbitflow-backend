@@ -6,6 +6,7 @@ import {
 	ProjectRoutes,
 	TaskDependencyRoutes,
 } from "../modules/projects/project.route";
+import { TaskRoutes } from "../modules/tasks/tasks.route";
 import { WorkspacesRoutes } from "../modules/workspaces/workspaces.route";
 import { HealthRoutes } from "./health.route";
 
@@ -36,6 +37,10 @@ const moduleRoutes: IModuleRoute[] = [
 	{
 		path: "/projects",
 		route: ProjectRoutes,
+	},
+	{
+		path: "/tasks",
+		route: TaskRoutes,
 	},
 	{
 		path: "/",
