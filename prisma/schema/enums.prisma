@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 enum PlatformRole {
   SUPER_ADMIN
   USER
@@ -7,6 +8,7 @@ enum PlatformRole {
 
 enum OrganizationRole {
   ORG_ADMIN
+  ORG_MEMBER
   PROJECT_MANAGER
   TEAM_MEMBER
   CLIENT_APPROVER
@@ -17,6 +19,7 @@ enum OrganizationRole {
 
 enum MemberStatus {
   ACTIVE
+  INVITED
   SUSPENDED
   REMOVED
 
@@ -36,7 +39,6 @@ enum WorkspaceType {
 
   @@map("workspace_type")
 }
-
 enum PlanTier {
   FREE
   PRO
