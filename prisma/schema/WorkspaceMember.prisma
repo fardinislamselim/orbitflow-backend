@@ -1,0 +1,15 @@
+
+
+model WorkspaceMember {
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, organizationId, userId])
+  @@index([organizationId, userId])
+  @@map("workspace_members")
+}

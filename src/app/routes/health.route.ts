@@ -1,71 +1,73 @@
-import { Request, Response, Router } from 'express';
-import httpStatus from 'http-status';
-import config from '@/app/config';
-import { MESSAGES } from '@/app/constants';
-import prisma from '@/app/lib/prisma';
-import redis from '@/app/lib/redis';
-import catchAsync from '@/app/utils/catchAsync';
-import { formatTimestamp } from '@/app/utils/formatTimestamp';
-import sendResponse from '@/app/utils/sendResponse';
+import { type Request, type Response, Router } from "express";
+import httpStatus from "http-status";
+import config from "@/app/config";
+import { MESSAGES } from "@/app/constants";
+import prisma from "@/app/lib/prisma";
+import redis from "@/app/lib/redis";
+import catchAsync from "@/app/utils/catchAsync";
+import { formatTimestamp } from "@/app/utils/formatTimestamp";
+import sendResponse from "@/app/utils/sendResponse";
 
 const router = Router();
 
 router.get(
-  '/',
-  catchAsync(async (_req: Request, res: Response) => {
-    let dbStatus: 'connected' | 'disconnected' = 'disconnected';
-    let responseTimeMs: number | null = null;
+	"/",
+	catchAsync(async (_req: Request, res: Response) => {
+		let dbStatus: "connected" | "disconnected" = "disconnected";
+		let responseTimeMs: number | null = null;
 
-    const dbStart = performance.now();
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      dbStatus = 'connected';
-      responseTimeMs = Math.round((performance.now() - dbStart) * 100) / 100;
-    } catch {
-      dbStatus = 'disconnected';
-    }
+		const dbStart = performance.now();
+		try {
+			await prisma.$queryRaw`SELECT 1`;
+			dbStatus = "connected";
+			responseTimeMs = Math.round((performance.now() - dbStart) * 100) / 100;
+		} catch {
+			dbStatus = "disconnected";
+		}
 
-    let redisStatus: 'connected' | 'disconnected' = 'disconnected';
-    try {
-      const pong = await redis.ping();
-      if (pong === 'PONG') {
-        redisStatus = 'connected';
-      }
-    } catch {
-      redisStatus = 'disconnected';
-    }
+		let redisStatus: "connected" | "disconnected" = "disconnected";
+		try {
+			const pong = await redis.ping();
+			if (pong === "PONG") {
+				redisStatus = "connected";
+			}
+		} catch {
+			redisStatus = "disconnected";
+		}
 
-    const memoryUsage = process.memoryUsage();
-    const overallStatus = dbStatus === 'connected' ? 'healthy' : 'degraded';
-    const statusCode =
-      overallStatus === 'healthy' ? httpStatus.OK : httpStatus.SERVICE_UNAVAILABLE;
+		const memoryUsage = process.memoryUsage();
+		const overallStatus = dbStatus === "connected" ? "healthy" : "degraded";
+		const statusCode =
+			overallStatus === "healthy"
+				? httpStatus.OK
+				: httpStatus.SERVICE_UNAVAILABLE;
 
-    sendResponse(res, {
-      statusCode,
-      success: overallStatus === 'healthy',
-      message: MESSAGES.COMMON.HEALTH_CHECK,
-      data: {
-        status: overallStatus,
-        service: 'OrbitFlow Backend API',
-        environment: config.nodeEnv,
-        uptime: Math.floor(process.uptime()),
-        timestamp: formatTimestamp(),
-        services: {
-          database: {
-            status: dbStatus,
-            responseTimeMs,
-          },
-          redis: {
-            status: redisStatus,
-          },
-        },
-        memory: {
-          rssMB: Number((memoryUsage.rss / 1024 / 1024).toFixed(2)),
-          heapUsedMB: Number((memoryUsage.heapUsed / 1024 / 1024).toFixed(2)),
-        },
-      },
-    });
-  })
+		sendResponse(res, {
+			statusCode,
+			success: overallStatus === "healthy",
+			message: MESSAGES.COMMON.HEALTH_CHECK,
+			data: {
+				status: overallStatus,
+				service: "OrbitFlow Backend API",
+				environment: config.nodeEnv,
+				uptime: Math.floor(process.uptime()),
+				timestamp: formatTimestamp(),
+				services: {
+					database: {
+						status: dbStatus,
+						responseTimeMs,
+					},
+					redis: {
+						status: redisStatus,
+					},
+				},
+				memory: {
+					rssMB: Number((memoryUsage.rss / 1024 / 1024).toFixed(2)),
+					heapUsedMB: Number((memoryUsage.heapUsed / 1024 / 1024).toFixed(2)),
+				},
+			},
+		});
+	}),
 );
 
 export const HealthRoutes = router;

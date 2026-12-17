@@ -1,0 +1,21 @@
+enum OrganizationRole {
+  ORG_ADMIN
+  ORG_MEMBER
+
+  @@map("organization_role")
+}
+
+enum MemberStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+
+  @@map("member_status")
+}
+
+enum WorkspaceType {
+  INTERNAL
+  CLIENT
+
+  @@map("workspace_type")
+}
