@@ -267,8 +267,14 @@ const updateProject = async (
 		throw invalidField("body", "provide at least one field to update");
 	}
 
-	const project = await findActiveProject(organizationId, projectId);
-	if (!project) throw notFound();
+	// an archived project is hidden, unless this call brings it back
+	const project = await prisma.project.findFirst({
+		where: { id: projectId, organizationId },
+		select: { startDate: true, dueDate: true, deletedAt: true },
+	});
+	if (!project || (project.deletedAt && payload.isArchived !== false)) {
+		throw notFound();
+	}
 
 	const startDate = toDate(payload.startDate);
 	const dueDate = toDate(payload.dueDate);
@@ -288,6 +294,9 @@ const updateProject = async (
 			...(payload.status !== undefined && { status: payload.status }),
 			...(startDate !== undefined && { startDate }),
 			...(dueDate !== undefined && { dueDate }),
+			...(payload.isArchived === false && { deletedAt: null }),
+			...(payload.isArchived === true &&
+				!project.deletedAt && { deletedAt: new Date() }),
 		},
 		select: projectListSelect,
 	});
