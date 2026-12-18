@@ -10,6 +10,8 @@ export const CreateColumnBodyZodSchema = z
 	.object({
 		name: columnFields.name,
 		color: columnFields.color.optional(),
+		// left to right, from 0; left out or past the end puts the column last
+		position: z.number().int().min(0).optional(),
 	})
 	.strict();
 
