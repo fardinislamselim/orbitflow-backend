@@ -24,10 +24,10 @@ export type IAddTaskDependencyPayload = z.infer<
 	typeof AddTaskDependencyBodyZodSchema
 >;
 
-// req.user comes from authGuard; it only knows the platform role, so the org role sits beside it
-// TODO(sakebul): read organizationId and orgRole from the tenant guard once it is merged
+// req.user comes from authGuard, organizationId and orgRole from orgAccess in project.route.
+// orgRole is empty for a super admin, who has no membership row.
 export type TOrgRequest = Request & {
 	user: IRequestUser;
 	organizationId: string;
-	orgRole: OrganizationRole;
+	orgRole?: OrganizationRole;
 };
