@@ -1,9 +1,10 @@
 import { Router } from "express";
+import { authGuard } from "@/app/middlewares/authGuard";
 import validateRequest from "@/app/middlewares/validateRequest";
 import {
 	allowRoles,
 	MANAGER_ROLES,
-	mockDevContext,
+	orgAccess,
 	TEAM_ROLES,
 } from "@/app/modules/projects/project.route";
 import { ColumnController } from "./column.controller";
@@ -18,7 +19,7 @@ import {
 // Mounted at the org level: /projects/:projectId/columns and /columns/:columnId
 const router = Router();
 
-router.use(mockDevContext);
+router.use(authGuard(), orgAccess);
 
 router.get(
 	"/projects/:projectId/columns",
