@@ -5,9 +5,13 @@ import {
 	Router,
 } from "express";
 import httpStatus from "http-status";
+import { z } from "zod";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
+import prisma from "@/app/lib/prisma";
+import { authGuard } from "@/app/middlewares/authGuard";
 import validateRequest from "@/app/middlewares/validateRequest";
 import AppError from "@/app/utils/AppError";
+import catchAsync from "@/app/utils/catchAsync";
 import type { OrganizationRole } from "@/generated/prisma/enums";
 import { ProjectController } from "./project.controller";
 import type { TOrgRequest } from "./project.interface";
@@ -35,30 +39,60 @@ export const MANAGER_ROLES: OrganizationRole[] = [
 	"PROJECT_MANAGER",
 ];
 
-// Local testing only, remove before opening the PR
-export const mockDevContext = (
-	req: Request,
-	_res: Response,
-	next: NextFunction,
-) => {
-	const orgReq = req as TOrgRequest;
-	// same shape authGuard puts on req.user
-	orgReq.user = {
-		userId: req.headers["x-test-user-id"] as string,
-		email: "",
-		name: "",
-		role: "USER",
-	};
-	orgReq.orgRole = ((req.headers["x-test-role"] as string) ||
-		"ORG_ADMIN") as OrganizationRole;
-	orgReq.organizationId = req.headers["x-organization-id"] as string;
-	next();
-};
+const orgIdHeader = z.uuid();
 
-// TODO(sakebul): replace with rbacGuard once Engineer 1's guards are merged
+// Reads the active org from the x-organization-id header and checks the caller is an active member.
+// Runs after authGuard, so req.user is already set.
+// TODO(sakebul): swap orgAccess and allowRoles for the shared tenant and role guards once they are on developer
+export const orgAccess = catchAsync(
+	async (req: Request, _res: Response, next: NextFunction) => {
+		const orgReq = req as TOrgRequest;
+		const parsed = orgIdHeader.safeParse(req.headers["x-organization-id"]);
+		if (!parsed.success) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				MESSAGES.COMMON.VALIDATION_FAILED,
+				ERROR_CODES.VALIDATION_ERROR,
+				[
+					{
+						field: "x-organization-id",
+						issue: "send the active organization id",
+					},
+				],
+			);
+		}
+		orgReq.organizationId = parsed.data;
+
+		// a super admin can open any org without being a member
+		if (orgReq.user.role === "SUPER_ADMIN") return next();
+
+		const membership = await prisma.organizationMember.findUnique({
+			where: {
+				organizationId_userId: {
+					organizationId: parsed.data,
+					userId: orgReq.user.userId,
+				},
+			},
+			select: { role: true, status: true },
+		});
+		if (membership?.status !== "ACTIVE") {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				MESSAGES.ORG.TENANT_ACCESS_DENIED,
+				ERROR_CODES.TENANT_ACCESS_DENIED,
+			);
+		}
+
+		orgReq.orgRole = membership.role;
+		next();
+	},
+);
+
+// a super admin passes every role check
 export const allowRoles = (...roles: OrganizationRole[]) => {
 	return (req: Request, _res: Response, next: NextFunction) => {
-		const { orgRole } = req as TOrgRequest;
+		const { user, orgRole } = req as TOrgRequest;
+		if (user.role === "SUPER_ADMIN") return next();
 		if (!orgRole || !roles.includes(orgRole)) {
 			return next(
 				new AppError(
@@ -74,7 +108,7 @@ export const allowRoles = (...roles: OrganizationRole[]) => {
 
 const router = Router();
 
-router.use(mockDevContext);
+router.use(authGuard(), orgAccess);
 
 router.post(
 	"/",
@@ -119,6 +153,14 @@ router.get(
 	ProjectController.getProjectTimeline,
 );
 
+// same data as /timeline, under the name the API doc uses for the Gantt chart
+router.get(
+	"/:projectId/gantt",
+	allowRoles(...TEAM_ROLES),
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectTimeline,
+);
+
 // Project members
 router.get(
 	"/:projectId/members",
@@ -152,7 +194,7 @@ router.delete(
 // POST /tasks/:taskId/dependencies and DELETE /dependencies/:dependencyId
 const dependencyRouter = Router();
 
-dependencyRouter.use(mockDevContext);
+dependencyRouter.use(authGuard(), orgAccess);
 
 dependencyRouter.post(
 	"/tasks/:taskId/dependencies",
