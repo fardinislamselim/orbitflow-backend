@@ -55,6 +55,8 @@ export const UpdateProjectBodyZodSchema = z
 		status: projectFields.status.optional(),
 		startDate: projectFields.startDate.nullable().optional(),
 		dueDate: projectFields.dueDate.nullable().optional(),
+		// false brings an archived project back
+		isArchived: z.boolean().optional(),
 	})
 	.strict();
 
