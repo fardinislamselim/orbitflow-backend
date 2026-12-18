@@ -50,11 +50,42 @@ const invalidField = (
 		[{ field, issue }],
 	);
 
+const duplicateName = () =>
+	new AppError(
+		httpStatus.CONFLICT,
+		MESSAGES.COMMON.VALIDATION_FAILED,
+		ERROR_CODES.DUPLICATE_ENTRY,
+		[{ field: "name", issue: "a column with this name already exists" }],
+	);
+
 const findActiveProject = (organizationId: string, projectId: string) =>
 	prisma.project.findFirst({
 		where: { id: projectId, organizationId, deletedAt: null },
 		select: { id: true },
 	});
+
+// Column changes of one project run one at a time, so positions never clash.
+// NO KEY UPDATE does not block the key-share lock that new tasks and columns take on the project.
+const lockProjectColumns = (tx: Prisma.TransactionClient, projectId: string) =>
+	tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId}::uuid FOR NO KEY UPDATE`;
+
+// names are unique per project, ignoring upper and lower case
+const assertNameFree = async (
+	tx: Prisma.TransactionClient,
+	projectId: string,
+	name: string,
+	exceptId?: string,
+) => {
+	const taken = await tx.projectColumn.findFirst({
+		where: {
+			projectId,
+			name: { equals: name, mode: "insensitive" },
+			...(exceptId && { id: { not: exceptId } }),
+		},
+		select: { id: true },
+	});
+	if (taken) throw duplicateName();
+};
 
 // called inside the project create transaction
 const createDefaultColumns = (
@@ -101,21 +132,29 @@ const createColumn = async (
 	const project = await findActiveProject(organizationId, projectId);
 	if (!project) throw notFound();
 
-	const last = await prisma.projectColumn.aggregate({
-		where: { projectId },
-		_max: { position: true },
-	});
+	return prisma.$transaction(async (tx) => {
+		await lockProjectColumns(tx, projectId);
+		await assertNameFree(tx, projectId, payload.name);
 
-	// a duplicate name in the same project hits the unique index and comes back as 409
-	return prisma.projectColumn.create({
-		data: {
-			organizationId,
-			projectId,
-			name: payload.name,
-			color: payload.color,
-			position: (last._max.position ?? -1) + 1,
-		},
-		select: columnSelect,
+		const count = await tx.projectColumn.count({ where: { projectId } });
+		const position = Math.min(payload.position ?? count, count);
+
+		// make room so positions stay 0..n-1
+		await tx.projectColumn.updateMany({
+			where: { projectId, position: { gte: position } },
+			data: { position: { increment: 1 } },
+		});
+
+		return tx.projectColumn.create({
+			data: {
+				organizationId,
+				projectId,
+				name: payload.name,
+				color: payload.color,
+				position,
+			},
+			select: columnSelect,
+		});
 	});
 };
 
@@ -130,17 +169,25 @@ const updateColumn = async (
 
 	const column = await prisma.projectColumn.findFirst({
 		where: { id: columnId, organizationId, project: { deletedAt: null } },
-		select: { id: true },
+		select: { id: true, projectId: true },
 	});
 	if (!column) throw notFound();
 
-	return prisma.projectColumn.update({
-		where: { id: columnId },
-		data: {
-			...(payload.name !== undefined && { name: payload.name }),
-			...(payload.color !== undefined && { color: payload.color }),
-		},
-		select: columnSelect,
+	return prisma.$transaction(async (tx) => {
+		const { name, color } = payload;
+		if (name !== undefined) {
+			await lockProjectColumns(tx, column.projectId);
+			await assertNameFree(tx, column.projectId, name, columnId);
+		}
+
+		return tx.projectColumn.update({
+			where: { id: columnId },
+			data: {
+				...(name !== undefined && { name }),
+				...(color !== undefined && { color }),
+			},
+			select: columnSelect,
+		});
 	});
 };
 
@@ -154,6 +201,7 @@ const reorderColumns = async (
 	if (!project) throw notFound();
 
 	return prisma.$transaction(async (tx) => {
+		await lockProjectColumns(tx, projectId);
 		const current = await tx.projectColumn.findMany({
 			where: { projectId },
 			select: { id: true },
@@ -192,6 +240,7 @@ const deleteColumn = async (organizationId: string, columnId: string) => {
 	if (!column) throw notFound();
 
 	return prisma.$transaction(async (tx) => {
+		await lockProjectColumns(tx, column.projectId);
 		// archived tasks still point at the column, so they count too
 		const taskCount = await tx.task.count({ where: { columnId } });
 		if (taskCount > 0) {
