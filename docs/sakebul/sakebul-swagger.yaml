@@ -1,0 +1,1037 @@
+openapi: 3.0.3
+info:
+  title: OrbitFlow API - Projects, Columns, Dependencies & Gantt (sakebul)
+  version: 1.0.0
+  description: |
+    Engineer 3 (branch `sakebul`): Projects, Kanban columns, task dependencies and the Gantt timeline.
+
+    Only the Engineer 3 endpoints are listed here.
+
+    Every request needs:
+    - a logged-in user's access token: the `accessToken` cookie or `Authorization: Bearer <token>`
+    - the `x-organization-id` header with the active organization id
+
+    Roles are organization roles. A platform `SUPER_ADMIN` passes every check without a membership.
+    Data of another organization always returns `404`, never `403`.
+
+    Columns need the `ProjectColumn` table and `Task.columnId` in the schema
+    (see "OrbitFlow - ProjectColumn স্কিমা পরিবর্তন গাইড (Engineer 3).md").
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Docker
+tags:
+  - name: Projects
+  - name: Project Members
+  - name: Columns
+  - name: Dependencies
+  - name: Gantt
+
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+
+paths:
+  /projects:
+    post:
+      tags: [Projects]
+      summary: Create a project with its 6 default columns (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        The project, the 6 default columns and the creator's PROJECT_MANAGER membership are saved in one transaction.
+        If any step fails nothing is saved.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project created successfully.
+                      data:
+                        $ref: '#/components/schemas/Project'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    get:
+      tags: [Projects]
+      summary: List projects with paging (team roles)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [createdAt, name, startDate, dueDate], default: createdAt }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - name: searchTerm
+          in: query
+          description: Searches name and description, ignoring case
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: workspaceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ProjectStatus' }
+        - name: includeArchived
+          in: query
+          description: '"true" also lists archived projects (their deletedAt is set)'
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Projects fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Projects fetched successfully.
+                      meta:
+                        $ref: '#/components/schemas/Meta'
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Project'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      summary: Project details with members, columns and a task summary (team roles)
+      responses:
+        '200':
+          description: Project fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project details fetched successfully.
+                      data:
+                        $ref: '#/components/schemas/ProjectDetail'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Projects]
+      summary: Update, archive or unarchive a project (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        Send at least one field. `null` clears description or a date.
+        `isArchived: false` brings an archived project back; any other update to an archived project returns 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+            examples:
+              update:
+                value: { status: ACTIVE, description: Phase 1 }
+              unarchive:
+                value: { isArchived: false }
+      responses:
+        '200':
+          description: Project updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project updated successfully.
+                      data:
+                        $ref: '#/components/schemas/Project'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Projects]
+      summary: Archive a project (soft delete) (ORG_ADMIN, PROJECT_MANAGER)
+      responses:
+        '200':
+          description: Project archived
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project archived successfully.
+                      data:
+                        type: object
+                        properties:
+                          id: { type: string, format: uuid }
+                          archivedAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/members:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Project Members]
+      summary: List project members in join order (team roles)
+      responses:
+        '200':
+          description: Members fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Resource fetched successfully.
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ProjectMember'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Project Members]
+      summary: Add an organization member to the project (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        The user must be an active member of the organization (404 otherwise).
+        Client users only get CLIENT_* project roles and team users only team roles (400 otherwise).
+        Adding the same user twice returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddProjectMemberRequest'
+      responses:
+        '201':
+          description: Member added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Resource created successfully.
+                      data:
+                        $ref: '#/components/schemas/ProjectMember'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /projects/{projectId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ProjectId'
+      - name: memberId
+        in: path
+        required: true
+        description: The project member id (not the user id)
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Project Members]
+      summary: Change a member's project role (ORG_ADMIN, PROJECT_MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectMemberRequest'
+      responses:
+        '200':
+          description: Member updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Resource updated successfully.
+                      data:
+                        $ref: '#/components/schemas/ProjectMember'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Project Members]
+      summary: Remove a member from the project (ORG_ADMIN, PROJECT_MANAGER)
+      responses:
+        '200':
+          description: Member removed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Resource deleted successfully.
+                      data:
+                        $ref: '#/components/schemas/IdOnly'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/columns:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Columns]
+      summary: List the board columns, left to right, with task counts (team roles)
+      responses:
+        '200':
+          description: Columns fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Resource fetched successfully.
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ColumnWithCount'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Columns]
+      summary: Add a custom column (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        Without `position`, or with a position past the end, the column goes last.
+        Columns to the right move one step, so positions stay 0..n-1.
+        A name already used in the project (ignoring case) returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateColumnRequest'
+      responses:
+        '201':
+          description: Column created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project status column created successfully.
+                      data:
+                        $ref: '#/components/schemas/Column'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /projects/{projectId}/columns/reorder:
+    patch:
+      tags: [Columns]
+      summary: Save a new column order after drag and drop (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        Send every column id of the project exactly once, left to right.
+        A missing, repeated or unknown id returns 400. The response is the new board.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderColumnsRequest'
+      responses:
+        '200':
+          description: Columns reordered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project status column updated successfully.
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Column'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /columns/{columnId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - name: columnId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Columns]
+      summary: Rename or recolor a column (ORG_ADMIN, PROJECT_MANAGER)
+      description: Send at least one field. `color` null clears the color. Another column's name returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateColumnRequest'
+      responses:
+        '200':
+          description: Column updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project status column updated successfully.
+                      data:
+                        $ref: '#/components/schemas/Column'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Columns]
+      summary: Delete an empty column (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        Returns 409 while any task is in the column, archived tasks included.
+        Positions of the remaining columns close up to 0..n-1. Default columns can be deleted when empty.
+      responses:
+        '200':
+          description: Column deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project status column deleted successfully.
+                      data:
+                        $ref: '#/components/schemas/IdOnly'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The column still has tasks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 409
+                error:
+                  code: VALIDATION_ERROR
+                  message: Validation failed. Please check your input fields.
+                  details:
+                    - field: columnId
+                      issue: move the 1 task(s) out of this column first
+
+  /tasks/{taskId}/dependencies:
+    post:
+      tags: [Dependencies]
+      summary: Make a task wait on another task (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        `taskId` waits on `dependsOnTaskId`. Both tasks must be in the same project.
+        A chain that would loop back (A -> B -> ... -> A) or a task on itself returns 400.
+        The same dependency twice returns 409.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTaskDependencyRequest'
+      responses:
+        '201':
+          description: Dependency added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Task dependency added successfully.
+                      data:
+                        $ref: '#/components/schemas/TaskDependency'
+        '400':
+          description: Validation failed, circular chain, self or cross-project dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 400
+                error:
+                  code: VALIDATION_ERROR
+                  message: Validation failed. Please check your input fields.
+                  details:
+                    - field: dependsOnTaskId
+                      issue: this dependency would create a circular chain
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /dependencies/{dependencyId}:
+    delete:
+      tags: [Dependencies]
+      summary: Remove a dependency (ORG_ADMIN, PROJECT_MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: dependencyId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Dependency removed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Task dependency removed successfully.
+                      data:
+                        $ref: '#/components/schemas/IdOnly'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/gantt:
+    get:
+      tags: [Gantt]
+      summary: Gantt data for a project (team roles)
+      description: Same data as /projects/{projectId}/timeline.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200': { $ref: '#/components/responses/Timeline' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/timeline:
+    get:
+      tags: [Gantt]
+      summary: Timeline data for a project (team roles)
+      description: Same data as /projects/{projectId}/gantt.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200': { $ref: '#/components/responses/Timeline' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    OrganizationId:
+      name: x-organization-id
+      in: header
+      required: true
+      description: Active organization id. Missing or not a uuid returns 400; not an active member returns 403.
+      schema: { type: string, format: uuid }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 400
+            error:
+              code: VALIDATION_ERROR
+              message: Validation failed. Please check your input fields.
+              details:
+                - field: x-organization-id
+                  issue: send the active organization id
+    Unauthenticated:
+      description: Token missing, invalid or expired (UNAUTHENTICATED, INVALID_TOKEN, TOKEN_EXPIRED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 401
+            error:
+              code: UNAUTHENTICATED
+              message: Authentication required. Please log in to continue.
+    Forbidden:
+      description: Not an active member of the organization (TENANT_ACCESS_DENIED) or the role is not allowed (FORBIDDEN)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            tenant:
+              value:
+                success: false
+                statusCode: 403
+                error:
+                  code: TENANT_ACCESS_DENIED
+                  message: You do not have access to this organization.
+            role:
+              value:
+                success: false
+                statusCode: 403
+                error:
+                  code: FORBIDDEN
+                  message: You do not have permission to perform this action.
+    NotFound:
+      description: Not found, in another organization, or archived
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 404
+            error:
+              code: NOT_FOUND
+              message: The requested resource was not found.
+    Conflict:
+      description: Duplicate column name, dependency or member
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 409
+            error:
+              code: DUPLICATE_ENTRY
+              message: Validation failed. Please check your input fields.
+              details:
+                - field: name
+                  issue: a column with this name already exists
+    Timeline:
+      description: Timeline fetched
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessResponse'
+              - type: object
+                properties:
+                  message:
+                    example: Project timeline analytics fetched successfully.
+                  data:
+                    $ref: '#/components/schemas/Timeline'
+
+  schemas:
+    SuccessResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string }
+
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        statusCode: { type: integer }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  issue: { type: string }
+            stack:
+              type: string
+              description: Development mode only
+
+    Meta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 10 }
+        total: { type: integer, example: 3 }
+        totalPage: { type: integer, example: 1 }
+
+    IdOnly:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+
+    ProjectStatus:
+      type: string
+      enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELED]
+
+    ProjectRole:
+      type: string
+      enum: [PROJECT_MANAGER, MEMBER, CLIENT_APPROVER, CLIENT_VIEWER]
+
+    TaskStatus:
+      type: string
+      enum: [BACKLOG, TODO, IN_PROGRESS, INTERNAL_REVIEW, CLIENT_REVIEW, DONE]
+
+    DependencyType:
+      type: string
+      enum: [FINISH_TO_START, START_TO_START, FINISH_TO_FINISH, START_TO_FINISH]
+
+    DateInput:
+      type: string
+      description: A date ("2026-12-20") or a full ISO timestamp with offset
+      example: '2026-12-20'
+
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, name]
+      properties:
+        workspaceId: { type: string, format: uuid }
+        name: { type: string, minLength: 3, maxLength: 200, example: Website Revamp }
+        description: { type: string, maxLength: 5000 }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        startDate: { $ref: '#/components/schemas/DateInput' }
+        dueDate:
+          allOf:
+            - $ref: '#/components/schemas/DateInput'
+          description: Same day as startDate or later
+
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, maxLength: 5000, nullable: true }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        startDate: { type: string, nullable: true, example: '2026-12-20' }
+        dueDate: { type: string, nullable: true, example: '2027-02-15' }
+        isArchived:
+          type: boolean
+          description: false brings an archived project back, true archives it
+
+    AddProjectMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+        role:
+          allOf:
+            - $ref: '#/components/schemas/ProjectRole'
+          default: MEMBER
+
+    UpdateProjectMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/ProjectRole' }
+
+    CreateColumnRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: QA }
+        color:
+          type: string
+          pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+          example: '#ef4444'
+        position:
+          type: integer
+          minimum: 0
+          example: 2
+          description: Left to right from 0. Left out or past the end puts the column last.
+
+    UpdateColumnRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        color:
+          type: string
+          nullable: true
+          pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+
+    ReorderColumnsRequest:
+      type: object
+      additionalProperties: false
+      required: [columnIds]
+      properties:
+        columnIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Every column id of the project, left to right
+          items: { type: string, format: uuid }
+
+    AddTaskDependencyRequest:
+      type: object
+      additionalProperties: false
+      required: [dependsOnTaskId]
+      properties:
+        dependsOnTaskId: { type: string, format: uuid }
+        dependencyType:
+          allOf:
+            - $ref: '#/components/schemas/DependencyType'
+          default: FINISH_TO_START
+
+    WorkspaceRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Eng }
+        type: { type: string, enum: [INTERNAL, CLIENT] }
+
+    UserRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        avatar: { type: string, nullable: true }
+
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Website Revamp }
+        description: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        startDate: { type: string, format: date-time, nullable: true }
+        dueDate: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set when the project is archived
+        workspace: { $ref: '#/components/schemas/WorkspaceRef' }
+        _count:
+          type: object
+          properties:
+            members: { type: integer }
+            tasks: { type: integer, description: Tasks that are not archived }
+
+    ProjectMember:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/ProjectRole' }
+        joinedAt: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/UserRef' }
+
+    ProjectDetail:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          properties:
+            creator:
+              type: object
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+            members:
+              type: array
+              items: { $ref: '#/components/schemas/ProjectMember' }
+            columns:
+              type: array
+              description: Short column shape, left to right. Use GET /projects/{projectId}/columns for task counts.
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  color: { type: string, nullable: true }
+                  position: { type: integer }
+                  isDefault: { type: boolean }
+            summary:
+              type: object
+              properties:
+                totalTasks: { type: integer, example: 5 }
+                tasksByStatus:
+                  type: object
+                  description: Every status is present, 0 when it has no tasks
+                  properties:
+                    BACKLOG: { type: integer }
+                    TODO: { type: integer }
+                    IN_PROGRESS: { type: integer }
+                    INTERNAL_REVIEW: { type: integer }
+                    CLIENT_REVIEW: { type: integer }
+                    DONE: { type: integer }
+                overdueTasks: { type: integer, example: 1 }
+                progressPercent:
+                  type: integer
+                  example: 20
+                  description: DONE tasks / all tasks x 100, rounded
+
+    Column:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        name: { type: string, example: To Do }
+        color: { type: string, nullable: true, example: '#3b82f6' }
+        position: { type: integer, example: 1, description: 0..n-1 with no gaps }
+        isDefault: { type: boolean, description: true for the 6 columns made with the project }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ColumnWithCount:
+      allOf:
+        - $ref: '#/components/schemas/Column'
+        - type: object
+          properties:
+            taskCount: { type: integer, example: 0, description: Tasks in this column that are not archived }
+
+    TaskDependency:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        dependsOnTaskId: { type: string, format: uuid }
+        dependencyType: { $ref: '#/components/schemas/DependencyType' }
+        createdAt: { type: string, format: date-time }
+
+    Timeline:
+      type: object
+      properties:
+        project:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/ProjectStatus' }
+            startDate: { type: string, format: date-time, nullable: true }
+            dueDate: { type: string, format: date-time, nullable: true }
+        tasks:
+          type: array
+          description: Tasks that are not archived, by start date; tasks without a start date come last
+          items:
+            $ref: '#/components/schemas/TimelineTask'
+
+    TimelineTask:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: QA }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT] }
+        startDate: { type: string, format: date-time, nullable: true }
+        dueDate: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        assignee:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            avatar: { type: string, nullable: true }
+        isOverdue: { type: boolean, description: Not DONE and the due date has passed }
+        isBlocked: { type: boolean, description: At least one task it waits on is not DONE }
+        dependencies:
+          type: array
+          description: Draw an arrow from dependsOnTaskId to this task
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              dependsOnTaskId: { type: string, format: uuid }
+              dependencyType: { $ref: '#/components/schemas/DependencyType' }
