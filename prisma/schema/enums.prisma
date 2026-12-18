@@ -32,6 +32,15 @@ enum InvitationType {
   @@map("invitation_type")
 }
 
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+
+  @@map("invitation_status")
+}
+
 enum WorkspaceType {
   INTERNAL
   CLIENT

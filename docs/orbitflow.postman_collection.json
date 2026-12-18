@@ -17,6 +17,8 @@
     { "key": "commentId", "value": "" },
     { "key": "attachmentId", "value": "" },
     { "key": "deliverableId", "value": "" },
+    { "key": "invitationId", "value": "" },
+    { "key": "invitationToken", "value": "" },
     { "key": "userId", "value": "" },
     { "key": "memberId", "value": "" },
     { "key": "dependencyId", "value": "" }
@@ -190,6 +192,104 @@
               ]
             },
             "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth", "me"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invitations",
+      "item": [
+        {
+          "name": "Send Invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.id) pm.collectionVariables.set('invitationId', res.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-organization-id", "value": "{{organizationId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"newmember@orbitflow.io\",\n  \"role\": \"TEAM_MEMBER\",\n  \"workspaceId\": \"{{workspaceId}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/invitations", "host": ["{{baseUrl}}"], "path": ["invitations"] }
+          }
+        },
+        {
+          "name": "List Invitations",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/invitations?page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["invitations"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Invitation Token",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/invitations/verify/{{invitationToken}}", "host": ["{{baseUrl}}"], "path": ["invitations", "verify", "{{invitationToken}}"] }
+          }
+        },
+        {
+          "name": "Accept Invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.accessToken) pm.collectionVariables.set('accessToken', res.data.accessToken);",
+                  "if (res?.data?.refreshToken) pm.collectionVariables.set('refreshToken', res.data.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{invitationToken}}\",\n  \"name\": \"Jordan Lee\",\n  \"password\": \"StrongPass@123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/invitations/accept", "host": ["{{baseUrl}}"], "path": ["invitations", "accept"] }
+          }
+        },
+        {
+          "name": "Resend Invitation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/invitations/{{invitationId}}/resend", "host": ["{{baseUrl}}"], "path": ["invitations", "{{invitationId}}", "resend"] }
+          }
+        },
+        {
+          "name": "Revoke Invitation",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "x-organization-id", "value": "{{organizationId}}" }],
+            "url": { "raw": "{{baseUrl}}/invitations/{{invitationId}}/revoke", "host": ["{{baseUrl}}"], "path": ["invitations", "{{invitationId}}", "revoke"] }
           }
         }
       ]

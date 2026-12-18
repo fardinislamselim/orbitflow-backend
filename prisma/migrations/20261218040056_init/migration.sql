@@ -1,20 +1,17 @@
-/*
-  Warnings:
-
-  - You are about to drop the `User` table. If the table is not empty, all the data it contains will be lost.
-
-*/
 -- CreateEnum
 CREATE TYPE "platform_role" AS ENUM ('SUPER_ADMIN', 'USER');
 
 -- CreateEnum
-CREATE TYPE "organization_role" AS ENUM ('ORG_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'CLIENT_APPROVER', 'CLIENT_VIEWER');
+CREATE TYPE "organization_role" AS ENUM ('ORG_ADMIN', 'ORG_MEMBER', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'CLIENT_APPROVER', 'CLIENT_VIEWER');
 
 -- CreateEnum
-CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'SUSPENDED', 'REMOVED');
+CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INVITED', 'SUSPENDED', 'REMOVED');
 
 -- CreateEnum
 CREATE TYPE "invitation_type" AS ENUM ('MEMBER', 'CLIENT');
+
+-- CreateEnum
+CREATE TYPE "invitation_status" AS ENUM ('PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED');
 
 -- CreateEnum
 CREATE TYPE "workspace_type" AS ENUM ('INTERNAL', 'CLIENT');
@@ -57,9 +54,6 @@ CREATE TYPE "automation_run_status" AS ENUM ('RUNNING', 'SUCCESS', 'FAILED');
 
 -- CreateEnum
 CREATE TYPE "auth_providers" AS ENUM ('CREDENTIALS', 'GOOGLE');
-
--- DropTable
-DROP TABLE "User";
 
 -- CreateTable
 CREATE TABLE "activity_logs" (
@@ -240,12 +234,14 @@ CREATE TABLE "invitations" (
     "email" VARCHAR(255) NOT NULL,
     "role" "organization_role" NOT NULL DEFAULT 'TEAM_MEMBER',
     "invitation_type" "invitation_type" NOT NULL DEFAULT 'MEMBER',
+    "status" "invitation_status" NOT NULL DEFAULT 'PENDING',
     "token_hash" VARCHAR(255) NOT NULL,
     "invited_by" UUID NOT NULL,
     "expires_at" TIMESTAMPTZ(6) NOT NULL,
     "accepted_at" TIMESTAMPTZ(6),
     "revoked_at" TIMESTAMPTZ(6),
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "invitations_pkey" PRIMARY KEY ("id")
 );
@@ -293,8 +289,11 @@ CREATE TABLE "notifications" (
 CREATE TABLE "organizations" (
     "id" UUID NOT NULL,
     "name" VARCHAR(150) NOT NULL,
+    "slug" VARCHAR(180) NOT NULL,
     "logo" TEXT,
+    "logo_public_id" VARCHAR(255),
     "description" TEXT,
+    "is_archived" BOOLEAN NOT NULL DEFAULT false,
     "created_by" UUID NOT NULL,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -449,13 +448,27 @@ CREATE TABLE "workspaces" (
     "id" UUID NOT NULL,
     "organization_id" UUID NOT NULL,
     "name" VARCHAR(150) NOT NULL,
+    "slug" VARCHAR(180),
     "type" "workspace_type" NOT NULL DEFAULT 'INTERNAL',
     "description" TEXT,
+    "monthly_retainer_hours" DOUBLE PRECISION,
+    "is_archived" BOOLEAN NOT NULL DEFAULT false,
     "settings" JSONB NOT NULL DEFAULT '{}',
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "workspaces_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "workspace_members" (
+    "id" UUID NOT NULL,
+    "workspace_id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "workspace_members_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -525,6 +538,9 @@ CREATE UNIQUE INDEX "invitations_token_hash_key" ON "invitations"("token_hash");
 CREATE INDEX "invitations_org_email_idx" ON "invitations"("organization_id", "email");
 
 -- CreateIndex
+CREATE INDEX "invitations_org_status_idx" ON "invitations"("organization_id", "status");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "labels_org_name_unique" ON "labels"("organization_id", "name");
 
 -- CreateIndex
@@ -535,6 +551,9 @@ CREATE INDEX "task_labels_label_id_idx" ON "task_labels"("label_id");
 
 -- CreateIndex
 CREATE INDEX "notifications_user_read_created_idx" ON "notifications"("user_id", "is_read", "created_at" DESC);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
 
 -- CreateIndex
 CREATE INDEX "organization_members_user_id_idx" ON "organization_members"("user_id");
@@ -589,6 +608,15 @@ CREATE INDEX "workspaces_org_type_idx" ON "workspaces"("organization_id", "type"
 
 -- CreateIndex
 CREATE UNIQUE INDEX "workspaces_id_org_unique" ON "workspaces"("id", "organization_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "workspaces_org_slug_unique" ON "workspaces"("organization_id", "slug");
+
+-- CreateIndex
+CREATE INDEX "workspace_members_user_id_idx" ON "workspace_members"("user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "workspace_members_workspace_user_unique" ON "workspace_members"("workspace_id", "user_id");
 
 -- AddForeignKey
 ALTER TABLE "activity_logs" ADD CONSTRAINT "activity_logs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -772,3 +800,9 @@ ALTER TABLE "task_dependencies" ADD CONSTRAINT "task_dependencies_depends_on_tas
 
 -- AddForeignKey
 ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "workspace_members" ADD CONSTRAINT "workspace_members_workspace_id_organization_id_fkey" FOREIGN KEY ("workspace_id", "organization_id") REFERENCES "workspaces"("id", "organization_id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "workspace_members" ADD CONSTRAINT "workspace_members_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

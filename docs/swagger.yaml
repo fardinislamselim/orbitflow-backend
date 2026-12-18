@@ -16,6 +16,8 @@ tags:
     description: Authentication, registration, OTP verification, and profile management
   - name: Organizations
     description: Multi-tenant organization management and membership roles
+  - name: Invitations
+    description: Secure SHA-256 token-based organization and workspace invitations
   - name: Workspaces
     description: Internal and client workspace management
   - name: Projects
@@ -188,6 +190,46 @@ components:
         confirmPassword:
           type: string
           example: NewStrongPass@123
+
+    SendInvitationRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: newmember@orbitflow.io
+        role:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+            - PROJECT_MANAGER
+            - TEAM_MEMBER
+            - CLIENT_APPROVER
+            - CLIENT_VIEWER
+          default: TEAM_MEMBER
+        workspaceId:
+          type: string
+          format: uuid
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          example: 9b1deb4d3b7d4bad9bdd2b0d7b3dcb6d9b1deb4d3b7d4bad9bdd2b0d7b3dcb6d
+        name:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: Jordan Lee
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          example: StrongPass@123
 
     CreateOrganizationRequest:
       type: object
@@ -957,6 +999,147 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /invitations:
+    post:
+      tags: [Invitations]
+      summary: Send an organization/workspace invitation (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendInvitationRequest'
+      responses:
+        '201':
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [Invitations]
+      summary: List tenant invitations with optional status filter (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, ACCEPTED, EXPIRED, REVOKED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Invitations fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /invitations/verify/{token}:
+    get:
+      tags: [Invitations]
+      summary: Verify invitation token and preview organization/workspace details (public)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation details retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /invitations/accept:
+    post:
+      tags: [Invitations]
+      summary: Accept invitation, auto-join organization/workspace, and return auth tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitationRequest'
+      responses:
+        '200':
+          description: Invitation accepted and user authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /invitations/{id}/resend:
+    post:
+      tags: [Invitations]
+      summary: Rotate invitation token, extend expiry, and resend email (ORG_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invitation resent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /invitations/{id}/revoke:
+    patch:
+      tags: [Invitations]
+      summary: Revoke a pending invitation (ORG_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invitation revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
 
   /organizations:
     post:

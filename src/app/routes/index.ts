@@ -4,6 +4,7 @@ import { AuthRoutes } from "../modules/auth/auth.route";
 import { ColumnRoutes } from "../modules/columns/column.route";
 import { CommentRoutes } from "../modules/comments/comments.route";
 import { DeliverableRoutes } from "../modules/deliverables/deliverables.route";
+import { InvitationRoutes } from "../modules/invitations/invitations.routes";
 import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
 import {
 	ProjectRoutes,
@@ -32,6 +33,10 @@ const moduleRoutes: IModuleRoute[] = [
 	{
 		path: "/organizations",
 		route: OrganizationsRoutes,
+	},
+	{
+		path: "/invitations",
+		route: InvitationRoutes,
 	},
 	{
 		path: "/workspaces",
