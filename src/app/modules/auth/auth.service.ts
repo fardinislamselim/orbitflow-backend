@@ -704,7 +704,7 @@ const logout = async () => {
 
 
 
-export const authServices = {
+export const AuthServices = {
 	register,
 	verifyEmail,
 	forgotPassword,

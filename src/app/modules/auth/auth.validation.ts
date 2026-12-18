@@ -127,7 +127,7 @@ export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
 
 
-export const authValidations = {
+export const AuthValidations = {
 	registerSchema,
 	verifyEmailSchema,
 	loginSchema,
