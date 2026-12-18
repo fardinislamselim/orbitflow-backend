@@ -1,18 +1,17 @@
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import httpStatus from "http-status";
-import { MESSAGES } from "@/app/constants";
+import { ERROR_CODES, MESSAGES } from "@/app/constants";
+import AppError from "@/app/utils/AppError";
 import { clearAuthCookie, setAuthCookie } from "@/app/utils/authCookie";
 import { authServices } from "./auth.service";
 
-
 const register = catchAsync(async (req: Request, res: Response) => {
-   const image = req.file?.buffer;
-   const payload = req.body;
-	
-   
-   const result = await authServices.register(payload, image as Buffer);
+	const image = req.file?.buffer;
+	const payload = req.body;
+
+	const result = await authServices.register(payload, image as Buffer);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -42,12 +41,24 @@ const login = catchAsync(async (req: Request, res: Response) => {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: MESSAGES.AUTH.LOGIN_SUCCESS,
-		data: result.user,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+			user: result.user,
+		},
 	});
 });
 
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
-	const token = req.body?.refreshToken || req.cookies?.refreshToken;
+	const token = req.cookies?.refreshToken || req.body?.refreshToken;
+
+	if (!token) {
+		throw new AppError(
+			httpStatus.UNAUTHORIZED,
+			MESSAGES.AUTH.UNAUTHENTICATED,
+			ERROR_CODES.UNAUTHENTICATED,
+		);
+	}
 
 	const result = await authServices.refreshToken(token);
 
@@ -57,7 +68,10 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: MESSAGES.AUTH.TOKEN_REFRESHED,
-		data: result.user,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+		},
 	});
 });
 
@@ -118,7 +132,11 @@ const getMe = catchAsync(async (req: Request, res: Response) => {
 
 const updateMe = catchAsync(async (req: Request, res: Response) => {
 	const avatar = req.file?.buffer;
-	const result = await authServices.updateMe(req.user!.userId, req.body, avatar);
+	const result = await authServices.updateMe(
+		req.user!.userId,
+		req.body,
+		avatar,
+	);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,

@@ -15,6 +15,7 @@ interface Config {
 	redisPassword: string;
 	redisTls: boolean;
 	clientUrl: string;
+	frontendUrl: string;
 	jwt: {
 		accessSecret: string;
 		accessExpiresIn: string;
@@ -47,6 +48,10 @@ const config: Config = {
 	redisPassword: process.env.REDIS_PASSWORD || "",
 	redisTls: process.env.REDIS_TLS?.toLowerCase() === "true",
 	clientUrl: process.env.CLIENT_URL || "http://localhost:3000",
+	frontendUrl:
+		process.env.FRONTEND_URL ||
+		process.env.CLIENT_URL ||
+		"http://localhost:3000",
 	jwt: {
 		accessSecret: process.env.JWT_ACCESS_SECRET || "access_secret",
 		accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
