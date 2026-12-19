@@ -279,7 +279,7 @@ const googleLogin = async (payload: IGoogleLogin) => {
 			throw new AppError(
 				500,
 				"Google OAuth is not configured on the server.",
-				ERROR_CODES.INTERNAL_ERROR,
+				ERROR_CODES.INTERNAL_SERVER_ERROR,
 			);
 		}
 		try {
