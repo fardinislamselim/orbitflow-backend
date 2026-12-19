@@ -1,6 +1,8 @@
+import { OAuth2Client } from "google-auth-library";
 import prisma from "@/app/lib/prisma";
 import {
 	IForgotPassword,
+	IGoogleLogin,
 	IJwtPayload,
 	ILogin,
 	IPendingRegistration,
@@ -252,6 +254,171 @@ const login = async (payload: ILogin) => {
 			id: user.id,
 			name: user.name,
 			email: user.email,
+			role: user.role,
+			emailVerified: user.emailVerified,
+		},
+		tokens: { accessToken, refreshToken },
+	};
+};
+
+interface GoogleUserProfile {
+	sub: string;
+	email: string;
+	name?: string;
+	picture?: string;
+	email_verified?: boolean;
+}
+
+const googleClient = new OAuth2Client();
+
+const googleLogin = async (payload: IGoogleLogin) => {
+	let profile: GoogleUserProfile | null = null;
+
+	if (payload.idToken) {
+		if (!config.googleClientId) {
+			throw new AppError(
+				500,
+				"Google OAuth is not configured on the server.",
+				ERROR_CODES.INTERNAL_ERROR,
+			);
+		}
+		try {
+			const ticket = await googleClient.verifyIdToken({
+				idToken: payload.idToken,
+				audience: config.googleClientId,
+			});
+			const ticketPayload = ticket.getPayload();
+			if (ticketPayload?.sub && ticketPayload.email) {
+				profile = {
+					sub: ticketPayload.sub,
+					email: ticketPayload.email,
+					name: ticketPayload.name,
+					picture: ticketPayload.picture,
+					email_verified: ticketPayload.email_verified,
+				};
+			}
+		} catch {
+			throw new AppError(
+				401,
+				"Invalid Google ID token.",
+				ERROR_CODES.INVALID_TOKEN,
+			);
+		}
+	} else if (payload.accessToken) {
+		try {
+			const response = await fetch(
+				"https://www.googleapis.com/oauth2/v3/userinfo",
+				{
+					headers: {
+						Authorization: `Bearer ${payload.accessToken}`,
+					},
+				},
+			);
+			if (!response.ok) {
+				throw new Error("Failed to fetch Google user info");
+			}
+			const data = (await response.json()) as Partial<GoogleUserProfile>;
+			if (data.sub && data.email) {
+				profile = {
+					sub: data.sub,
+					email: data.email,
+					name: data.name,
+					picture: data.picture,
+					email_verified: data.email_verified,
+				};
+			}
+		} catch {
+			throw new AppError(
+				401,
+				"Invalid Google access token.",
+				ERROR_CODES.INVALID_TOKEN,
+			);
+		}
+	}
+
+	if (!profile?.email) {
+		throw new AppError(
+			401,
+			"Unable to retrieve Google account email.",
+			ERROR_CODES.INVALID_TOKEN,
+		);
+	}
+
+	const normalizedEmail = profile.email.toLowerCase().trim();
+	const displayName =
+		profile.name?.trim() || normalizedEmail.split("@")[0] || "OrbitFlow User";
+
+	const user = await prisma.$transaction(async (tx) => {
+		let existingUser = await tx.user.findUnique({
+			where: { email: normalizedEmail },
+		});
+
+		if (!existingUser) {
+			existingUser = await tx.user.create({
+				data: {
+					name: displayName,
+					email: normalizedEmail,
+					avatar: profile.picture ?? null,
+					role: PlatformRole.USER,
+					emailVerified: true,
+				},
+			});
+		} else if (!existingUser.emailVerified && profile.email_verified !== false) {
+			existingUser = await tx.user.update({
+				where: { id: existingUser.id },
+				data: {
+					emailVerified: true,
+					avatar: existingUser.avatar ?? profile.picture ?? null,
+				},
+			});
+		}
+
+		await tx.authAccount.upsert({
+			where: {
+				auth_accounts_provider_account_unique: {
+					provider: AuthProvider.GOOGLE,
+					providerAccountId: profile.sub,
+				},
+			},
+			create: {
+				userId: existingUser.id,
+				provider: AuthProvider.GOOGLE,
+				providerAccountId: profile.sub,
+			},
+			update: {
+				userId: existingUser.id,
+			},
+		});
+
+		return existingUser;
+	});
+
+	const jwtPayload: IJwtPayload = {
+		userId: user.id,
+		email: user.email,
+		name: user.name,
+		role: user.role,
+	};
+
+	const [accessToken, refreshToken] = await Promise.all([
+		generateToken(
+			jwtPayload,
+			config.jwt.accessSecret,
+			config.jwt.accessExpiresIn,
+		),
+		generateToken(
+			jwtPayload,
+			config.jwt.refreshSecret,
+			config.jwt.refreshExpiresIn,
+		),
+	]);
+
+	return {
+		user: {
+			id: user.id,
+			name: user.name,
+			email: user.email,
+			avatar: user.avatar,
 			role: user.role,
 			emailVerified: user.emailVerified,
 		},
@@ -621,6 +788,7 @@ export const authServices = {
 	getMe,
 	updateMe,
 	login,
+	googleLogin,
 	refreshToken,
 	logout,
 };

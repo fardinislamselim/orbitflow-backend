@@ -63,3 +63,8 @@ export interface IUpdatePassword {
 export interface IUpdateMe {
 	name?: string;
 }
+
+export interface IGoogleLogin {
+	idToken?: string;
+	accessToken?: string;
+}

@@ -58,6 +58,11 @@ router.post(
 	authControllers.login,
 );
 router.post(
+	"/google",
+	validateRequest(authValidations.googleLoginSchema),
+	authControllers.googleLogin,
+);
+router.post(
 	"/refresh-token",
 	validateRequest(authValidations.refreshTokenSchema),
 	authControllers.refreshToken,

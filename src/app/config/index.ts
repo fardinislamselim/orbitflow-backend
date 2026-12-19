@@ -34,6 +34,7 @@ interface Config {
 		apiKey: string;
 		apiSecret: string;
 	};
+	googleClientId: string;
 }
 
 const config: Config = {
@@ -70,6 +71,7 @@ const config: Config = {
 		apiKey: process.env.CLOUDINARY_API_KEY || "",
 		apiSecret: process.env.CLOUDINARY_API_SECRET || "",
 	},
+	googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
 };
 
 export default config;

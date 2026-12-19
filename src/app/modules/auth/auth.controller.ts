@@ -49,6 +49,23 @@ const login = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const googleLogin = catchAsync(async (req: Request, res: Response) => {
+	const result = await authServices.googleLogin(req.body);
+
+	setAuthCookie(res, result.tokens);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: MESSAGES.AUTH.GOOGLE_LOGIN_SUCCESS,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+			user: result.user,
+		},
+	});
+});
+
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
 	const token = req.cookies?.refreshToken || req.body?.refreshToken;
 
@@ -169,6 +186,7 @@ export const authControllers = {
 	getMe,
 	updateMe,
 	login,
+	googleLogin,
 	refreshToken,
 	logout,
 };

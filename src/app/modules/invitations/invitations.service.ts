@@ -76,7 +76,7 @@ const sendInvitationEmailSafely = async (params: {
 	rawToken: string;
 	expiresAt: Date;
 }) => {
-	const acceptUrl = `${config.frontendUrl}/invitations/accept/${params.rawToken}`;
+	const acceptUrl = `${config.frontendUrl}/accept-invitation?token=${params.rawToken}`;
 	try {
 		await sentEmail(
 			"invitationSent.ejs",

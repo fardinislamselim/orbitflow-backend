@@ -111,6 +111,17 @@ export const updateMeSchema = z.object({
 	}),
 });
 
+export const googleLoginSchema = z.object({
+	body: z
+		.object({
+			idToken: z.string().min(1).optional(),
+			accessToken: z.string().min(1).optional(),
+		})
+		.refine((data) => Boolean(data.idToken || data.accessToken), {
+			message: "Either idToken or accessToken is required.",
+		}),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
@@ -120,11 +131,13 @@ export type VerifyResetOtpInput = z.infer<typeof verifyResetOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
+export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
 
 export const authValidations = {
 	registerSchema,
 	verifyEmailSchema,
 	loginSchema,
+	googleLoginSchema,
 	refreshTokenSchema,
 	forgotPasswordSchema,
 	verifyResetOtpSchema,
