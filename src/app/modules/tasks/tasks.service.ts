@@ -1,22 +1,23 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { emitToOrg, emitToProject } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
-	MemberStatus,
-	type OrganizationRole,
-	TaskStatus,
-	WorkspaceType,
+  MemberStatus,
+  type OrganizationRole,
+  TaskStatus,
+  WorkspaceType,
 } from "@/generated/prisma/enums";
 import type {
-	ICreateSubtaskPayload,
-	ICreateTaskPayload,
-	IMoveTaskPayload,
-	ITaskListQuery,
-	ITaskUser,
-	IUpdateSubtaskPayload,
-	IUpdateTaskPayload,
+  ICreateSubtaskPayload,
+  ICreateTaskPayload,
+  IMoveTaskPayload,
+  ITaskListQuery,
+  ITaskUser,
+  IUpdateSubtaskPayload,
+  IUpdateTaskPayload,
 } from "./tasks.interface";
 
 // TODO: Pending Prisma schema additions (do not implement until schema is updated):
@@ -26,535 +27,558 @@ import type {
 // - TimeLog model for modules/timelogs/
 
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
-	"CLIENT_APPROVER",
-	"CLIENT_VIEWER",
+  "CLIENT_APPROVER",
+  "CLIENT_VIEWER",
 ];
 
 const userSummarySelect = {
-	id: true,
-	name: true,
-	email: true,
-	avatar: true,
+  id: true,
+  name: true,
+  email: true,
+  avatar: true,
 } satisfies Prisma.UserSelect;
 
 const taskListSelect = {
-	id: true,
-	organizationId: true,
-	projectId: true,
-	title: true,
-	description: true,
-	status: true,
-	priority: true,
-	assigneeId: true,
-	createdBy: true,
-	startDate: true,
-	dueDate: true,
-	completedAt: true,
-	position: true,
-	createdAt: true,
-	updatedAt: true,
-	assignee: { select: userSummarySelect },
-	creator: { select: { id: true, name: true } },
-	_count: { select: { subtasks: true, dependencies: true, dependents: true } },
+  id: true,
+  organizationId: true,
+  projectId: true,
+  title: true,
+  description: true,
+  status: true,
+  priority: true,
+  assigneeId: true,
+  createdBy: true,
+  startDate: true,
+  dueDate: true,
+  completedAt: true,
+  position: true,
+  createdAt: true,
+  updatedAt: true,
+  assignee: { select: userSummarySelect },
+  creator: { select: { id: true, name: true } },
+  _count: { select: { subtasks: true, dependencies: true, dependents: true } },
 } satisfies Prisma.TaskSelect;
 
 const subtaskSelect = {
-	id: true,
-	taskId: true,
-	title: true,
-	description: true,
-	isCompleted: true,
-	assigneeId: true,
-	position: true,
-	createdAt: true,
-	updatedAt: true,
-	assignee: { select: userSummarySelect },
+  id: true,
+  taskId: true,
+  title: true,
+  description: true,
+  isCompleted: true,
+  assigneeId: true,
+  position: true,
+  createdAt: true,
+  updatedAt: true,
+  assignee: { select: userSummarySelect },
 } satisfies Prisma.SubTaskSelect;
 
 const taskDetailSelect = {
-	...taskListSelect,
-	project: {
-		select: {
-			id: true,
-			name: true,
-			workspaceId: true,
-			workspace: { select: { id: true, name: true, type: true } },
-		},
-	},
-	subtasks: {
-		select: subtaskSelect,
-		orderBy: { position: "asc" },
-	},
-	dependencies: {
-		select: {
-			id: true,
-			dependsOnTaskId: true,
-			dependencyType: true,
-			dependsOnTask: { select: { id: true, title: true, status: true } },
-		},
-	},
-	dependents: {
-		select: {
-			id: true,
-			taskId: true,
-			dependencyType: true,
-			task: { select: { id: true, title: true, status: true } },
-		},
-	},
+  ...taskListSelect,
+  project: {
+    select: {
+      id: true,
+      name: true,
+      workspaceId: true,
+      workspace: { select: { id: true, name: true, type: true } },
+    },
+  },
+  subtasks: {
+    select: subtaskSelect,
+    orderBy: { position: "asc" },
+  },
+  dependencies: {
+    select: {
+      id: true,
+      dependsOnTaskId: true,
+      dependencyType: true,
+      dependsOnTask: { select: { id: true, title: true, status: true } },
+    },
+  },
+  dependents: {
+    select: {
+      id: true,
+      taskId: true,
+      dependencyType: true,
+      task: { select: { id: true, title: true, status: true } },
+    },
+  },
 } satisfies Prisma.TaskSelect;
 
 const notFound = () =>
-	new AppError(
-		httpStatus.NOT_FOUND,
-		MESSAGES.COMMON.NOT_FOUND,
-		ERROR_CODES.NOT_FOUND,
-	);
+  new AppError(
+    httpStatus.NOT_FOUND,
+    MESSAGES.COMMON.NOT_FOUND,
+    ERROR_CODES.NOT_FOUND,
+  );
 
 const invalidField = (field: string, issue: string) =>
-	new AppError(
-		httpStatus.BAD_REQUEST,
-		MESSAGES.COMMON.VALIDATION_FAILED,
-		ERROR_CODES.VALIDATION_ERROR,
-		[{ field, issue }],
-	);
+  new AppError(
+    httpStatus.BAD_REQUEST,
+    MESSAGES.COMMON.VALIDATION_FAILED,
+    ERROR_CODES.VALIDATION_ERROR,
+    [{ field, issue }],
+  );
 
 const toDate = (value?: string | null) => {
-	if (value === undefined) return undefined;
-	return value === null ? null : new Date(value);
+  if (value === undefined) return undefined;
+  return value === null ? null : new Date(value);
 };
 
 const assertDateOrder = (startDate?: Date | null, dueDate?: Date | null) => {
-	if (startDate && dueDate && dueDate < startDate) {
-		throw invalidField("dueDate", "dueDate cannot be before startDate");
-	}
+  if (startDate && dueDate && dueDate < startDate) {
+    throw invalidField("dueDate", "dueDate cannot be before startDate");
+  }
 };
 
 const buildTaskVisibilityScope = (user: ITaskUser): Prisma.TaskWhereInput => {
-	if (CLIENT_ORG_ROLES.includes(user.role)) {
-		return {
-			project: {
-				deletedAt: null,
-				workspace: { type: WorkspaceType.CLIENT },
-				members: { some: { userId: user.id } },
-			},
-		};
-	}
-	if (user.role === "TEAM_MEMBER") {
-		return {
-			project: {
-				deletedAt: null,
-				members: { some: { userId: user.id } },
-			},
-		};
-	}
-	return {
-		project: { deletedAt: null },
-	};
+  if (CLIENT_ORG_ROLES.includes(user.role)) {
+    return {
+      project: {
+        deletedAt: null,
+        workspace: { type: WorkspaceType.CLIENT },
+        members: { some: { userId: user.id } },
+      },
+    };
+  }
+  if (user.role === "TEAM_MEMBER") {
+    return {
+      project: {
+        deletedAt: null,
+        members: { some: { userId: user.id } },
+      },
+    };
+  }
+  return {
+    project: { deletedAt: null },
+  };
 };
 
 const assertActiveOrgMember = async (
-	organizationId: string,
-	userId: string,
+  organizationId: string,
+  userId: string,
 ) => {
-	const membership = await prisma.organizationMember.findUnique({
-		where: { organizationId_userId: { organizationId, userId } },
-		select: { status: true },
-	});
-	if (!membership || membership.status !== MemberStatus.ACTIVE) {
-		throw invalidField(
-			"assigneeId",
-			"assignee must be an active member of this organization",
-		);
-	}
+  const membership = await prisma.organizationMember.findUnique({
+    where: { organizationId_userId: { organizationId, userId } },
+    select: { status: true },
+  });
+  if (!membership || membership.status !== MemberStatus.ACTIVE) {
+    throw invalidField(
+      "assigneeId",
+      "assignee must be an active member of this organization",
+    );
+  }
 };
 
 const createTask = async (
-	user: ITaskUser,
-	organizationId: string,
-	payload: ICreateTaskPayload,
+  user: ITaskUser,
+  organizationId: string,
+  payload: ICreateTaskPayload,
 ) => {
-	const project = await prisma.project.findFirst({
-		where: { id: payload.projectId, organizationId, deletedAt: null },
-		select: { id: true },
-	});
-	if (!project) throw notFound();
+  const project = await prisma.project.findFirst({
+    where: { id: payload.projectId, organizationId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!project) throw notFound();
 
-	if (payload.assigneeId) {
-		await assertActiveOrgMember(organizationId, payload.assigneeId);
-	}
+  if (payload.assigneeId) {
+    await assertActiveOrgMember(organizationId, payload.assigneeId);
+  }
 
-	const startDate = toDate(payload.startDate);
-	const dueDate = toDate(payload.dueDate);
-	assertDateOrder(startDate, dueDate);
+  const startDate = toDate(payload.startDate);
+  const dueDate = toDate(payload.dueDate);
+  assertDateOrder(startDate, dueDate);
 
-	const position =
-		payload.position ??
-		((
-			await prisma.task.aggregate({
-				where: {
-					projectId: payload.projectId,
-					organizationId,
-					status: payload.status,
-					deletedAt: null,
-				},
-				_max: { position: true },
-			})
-		)._max.position ?? -1) + 1;
+  const position =
+    payload.position ??
+    ((
+      await prisma.task.aggregate({
+        where: {
+          projectId: payload.projectId,
+          organizationId,
+          status: payload.status,
+          deletedAt: null,
+        },
+        _max: { position: true },
+      })
+    )._max.position ?? -1) + 1;
 
-	return prisma.task.create({
-		data: {
-			organizationId,
-			projectId: payload.projectId,
-			title: payload.title,
-			description: payload.description,
-			status: payload.status,
-			priority: payload.priority,
-			assigneeId: payload.assigneeId,
-			createdBy: user.id,
-			startDate,
-			dueDate,
-			completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
-			position,
-		},
-		select: taskListSelect,
-	});
+  const created = await prisma.task.create({
+    data: {
+      organizationId,
+      projectId: payload.projectId,
+      title: payload.title,
+      description: payload.description,
+      status: payload.status,
+      priority: payload.priority,
+      assigneeId: payload.assigneeId,
+      createdBy: user.id,
+      startDate,
+      dueDate,
+      completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
+      position,
+    },
+    select: taskListSelect,
+  });
+
+  emitToProject(created.projectId, "task:created", created);
+  emitToOrg(organizationId, "task:created", created);
+  return created;
 };
 
 const getTasks = async (
-	user: ITaskUser,
-	organizationId: string,
-	query: ITaskListQuery,
+  user: ITaskUser,
+  organizationId: string,
+  query: ITaskListQuery,
 ) => {
-	const dueDateFilter = query.dueDate
-		? { lte: new Date(query.dueDate) }
-		: undefined;
+  const dueDateFilter = query.dueDate
+    ? { lte: new Date(query.dueDate) }
+    : undefined;
 
-	const where: Prisma.TaskWhereInput = {
-		organizationId,
-		deletedAt: null,
-		...buildTaskVisibilityScope(user),
-		...(query.projectId && { projectId: query.projectId }),
-		...(query.status && { status: query.status }),
-		...(query.priority && { priority: query.priority }),
-		...(query.assigneeId && { assigneeId: query.assigneeId }),
-		...(dueDateFilter && { dueDate: dueDateFilter }),
-		...(query.searchTerm && {
-			OR: [
-				{ title: { contains: query.searchTerm, mode: "insensitive" } },
-				{ description: { contains: query.searchTerm, mode: "insensitive" } },
-			],
-		}),
-	};
+  const where: Prisma.TaskWhereInput = {
+    organizationId,
+    deletedAt: null,
+    ...buildTaskVisibilityScope(user),
+    ...(query.projectId && { projectId: query.projectId }),
+    ...(query.status && { status: query.status }),
+    ...(query.priority && { priority: query.priority }),
+    ...(query.assigneeId && { assigneeId: query.assigneeId }),
+    ...(dueDateFilter && { dueDate: dueDateFilter }),
+    ...(query.searchTerm && {
+      OR: [
+        { title: { contains: query.searchTerm, mode: "insensitive" } },
+        { description: { contains: query.searchTerm, mode: "insensitive" } },
+      ],
+    }),
+  };
 
-	const [tasks, total] = await Promise.all([
-		prisma.task.findMany({
-			where,
-			skip: (query.page - 1) * query.limit,
-			take: query.limit,
-			orderBy: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }],
-			select: taskListSelect,
-		}),
-		prisma.task.count({ where }),
-	]);
+  const [tasks, total] = await Promise.all([
+    prisma.task.findMany({
+      where,
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      orderBy: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }],
+      select: taskListSelect,
+    }),
+    prisma.task.count({ where }),
+  ]);
 
-	return {
-		data: tasks,
-		meta: {
-			page: query.page,
-			limit: query.limit,
-			total,
-			totalPage: Math.ceil(total / query.limit),
-		},
-	};
+  return {
+    data: tasks,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPage: Math.ceil(total / query.limit),
+    },
+  };
 };
 
 const getTaskById = async (
-	user: ITaskUser,
-	organizationId: string,
-	taskId: string,
+  user: ITaskUser,
+  organizationId: string,
+  taskId: string,
 ) => {
-	const task = await prisma.task.findFirst({
-		where: {
-			id: taskId,
-			organizationId,
-			deletedAt: null,
-			...buildTaskVisibilityScope(user),
-		},
-		select: taskDetailSelect,
-	});
-	if (!task) throw notFound();
+  const task = await prisma.task.findFirst({
+    where: {
+      id: taskId,
+      organizationId,
+      deletedAt: null,
+      ...buildTaskVisibilityScope(user),
+    },
+    select: taskDetailSelect,
+  });
+  if (!task) throw notFound();
 
-	return task;
+  return task;
 };
 
 const updateTask = async (
-	organizationId: string,
-	taskId: string,
-	payload: IUpdateTaskPayload,
+  organizationId: string,
+  taskId: string,
+  payload: IUpdateTaskPayload,
 ) => {
-	if (!Object.keys(payload).length) {
-		throw invalidField("body", "provide at least one field to update");
-	}
+  if (!Object.keys(payload).length) {
+    throw invalidField("body", "provide at least one field to update");
+  }
 
-	const existing = await prisma.task.findFirst({
-		where: { id: taskId, organizationId, deletedAt: null },
-		select: { id: true, status: true, startDate: true, dueDate: true },
-	});
-	if (!existing) throw notFound();
+  const existing = await prisma.task.findFirst({
+    where: { id: taskId, organizationId, deletedAt: null },
+    select: { id: true, status: true, startDate: true, dueDate: true },
+  });
+  if (!existing) throw notFound();
 
-	if (payload.assigneeId) {
-		await assertActiveOrgMember(organizationId, payload.assigneeId);
-	}
+  if (payload.assigneeId) {
+    await assertActiveOrgMember(organizationId, payload.assigneeId);
+  }
 
-	const startDate = toDate(payload.startDate);
-	const dueDate = toDate(payload.dueDate);
-	assertDateOrder(
-		startDate === undefined ? existing.startDate : startDate,
-		dueDate === undefined ? existing.dueDate : dueDate,
-	);
+  const startDate = toDate(payload.startDate);
+  const dueDate = toDate(payload.dueDate);
+  assertDateOrder(
+    startDate === undefined ? existing.startDate : startDate,
+    dueDate === undefined ? existing.dueDate : dueDate,
+  );
 
-	let completedAt: Date | null | undefined;
-	if (payload.status !== undefined && payload.status !== existing.status) {
-		completedAt = payload.status === TaskStatus.DONE ? new Date() : null;
-	}
+  let completedAt: Date | null | undefined;
+  if (payload.status !== undefined && payload.status !== existing.status) {
+    completedAt = payload.status === TaskStatus.DONE ? new Date() : null;
+  }
 
-	return prisma.task.update({
-		where: { id: taskId },
-		data: {
-			...(payload.title !== undefined && { title: payload.title }),
-			...(payload.description !== undefined && {
-				description: payload.description,
-			}),
-			...(payload.status !== undefined && { status: payload.status }),
-			...(payload.priority !== undefined && { priority: payload.priority }),
-			...(payload.assigneeId !== undefined && {
-				assigneeId: payload.assigneeId,
-			}),
-			...(startDate !== undefined && { startDate }),
-			...(dueDate !== undefined && { dueDate }),
-			...(completedAt !== undefined && { completedAt }),
-		},
-		select: taskListSelect,
-	});
+  const updated = await prisma.task.update({
+    where: { id: taskId },
+    data: {
+      ...(payload.title !== undefined && { title: payload.title }),
+      ...(payload.description !== undefined && {
+        description: payload.description,
+      }),
+      ...(payload.status !== undefined && { status: payload.status }),
+      ...(payload.priority !== undefined && { priority: payload.priority }),
+      ...(payload.assigneeId !== undefined && {
+        assigneeId: payload.assigneeId,
+      }),
+      ...(startDate !== undefined && { startDate }),
+      ...(dueDate !== undefined && { dueDate }),
+      ...(completedAt !== undefined && { completedAt }),
+    },
+    select: taskListSelect,
+  });
+
+  emitToProject(updated.projectId, "task:updated", updated);
+  emitToOrg(organizationId, "task:updated", updated);
+  return updated;
 };
 
 const deleteTask = async (organizationId: string, taskId: string) => {
-	const deletedAt = new Date();
-	const deleted = await prisma.task.updateMany({
-		where: { id: taskId, organizationId, deletedAt: null },
-		data: { deletedAt },
-	});
-	if (deleted.count === 0) throw notFound();
+  const existing = await prisma.task.findFirst({
+    where: { id: taskId, organizationId, deletedAt: null },
+    select: { id: true, projectId: true },
+  });
+  if (!existing) throw notFound();
 
-	return { id: taskId, deletedAt };
+  const deletedAt = new Date();
+  const deleted = await prisma.task.updateMany({
+    where: { id: taskId, organizationId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (deleted.count === 0) throw notFound();
+
+  const payload = { id: taskId, projectId: existing.projectId, deletedAt };
+  emitToProject(existing.projectId, "task:deleted", payload);
+  emitToOrg(organizationId, "task:deleted", payload);
+  return { id: taskId, deletedAt };
 };
 
 // Move a task across Kanban statuses and positions atomically
 const moveTask = async (
-	organizationId: string,
-	taskId: string,
-	payload: IMoveTaskPayload,
+  organizationId: string,
+  taskId: string,
+  payload: IMoveTaskPayload,
 ) => {
-	return prisma.$transaction(async (tx) => {
-		const task = await tx.task.findFirst({
-			where: { id: taskId, organizationId, deletedAt: null },
-			select: { id: true, projectId: true, status: true, position: true },
-		});
-		if (!task) throw notFound();
+  const moved = await prisma.$transaction(async (tx) => {
+    const task = await tx.task.findFirst({
+      where: { id: taskId, organizationId, deletedAt: null },
+      select: { id: true, projectId: true, status: true, position: true },
+    });
+    if (!task) throw notFound();
 
-		const targetSiblings = await tx.task.findMany({
-			where: {
-				projectId: task.projectId,
-				organizationId,
-				status: payload.status,
-				deletedAt: null,
-				id: { not: taskId },
-			},
-			orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-			select: { id: true },
-		});
+    const targetSiblings = await tx.task.findMany({
+      where: {
+        projectId: task.projectId,
+        organizationId,
+        status: payload.status,
+        deletedAt: null,
+        id: { not: taskId },
+      },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true },
+    });
 
-		const clampedPos = Math.min(payload.position, targetSiblings.length);
-		const orderedTargetIds = [
-			...targetSiblings.slice(0, clampedPos).map((t) => t.id),
-			taskId,
-			...targetSiblings.slice(clampedPos).map((t) => t.id),
-		];
+    const clampedPos = Math.min(payload.position, targetSiblings.length);
+    const orderedTargetIds = [
+      ...targetSiblings.slice(0, clampedPos).map((t) => t.id),
+      taskId,
+      ...targetSiblings.slice(clampedPos).map((t) => t.id),
+    ];
 
-		// Compact source column if task changed status
-		if (task.status !== payload.status) {
-			const sourceSiblings = await tx.task.findMany({
-				where: {
-					projectId: task.projectId,
-					organizationId,
-					status: task.status,
-					deletedAt: null,
-					id: { not: taskId },
-				},
-				orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-				select: { id: true },
-			});
-			await Promise.all(
-				sourceSiblings.map((sibling, idx) =>
-					tx.task.update({
-						where: { id: sibling.id },
-						data: { position: idx },
-					}),
-				),
-			);
-		}
+    // Compact source column if task changed status
+    if (task.status !== payload.status) {
+      const sourceSiblings = await tx.task.findMany({
+        where: {
+          projectId: task.projectId,
+          organizationId,
+          status: task.status,
+          deletedAt: null,
+          id: { not: taskId },
+        },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        select: { id: true },
+      });
+      await Promise.all(
+        sourceSiblings.map((sibling, idx) =>
+          tx.task.update({
+            where: { id: sibling.id },
+            data: { position: idx },
+          }),
+        ),
+      );
+    }
 
-		await Promise.all(
-			orderedTargetIds.map((id, idx) =>
-				tx.task.update({
-					where: { id },
-					data:
-						id === taskId
-							? {
-									status: payload.status,
-									position: idx,
-									completedAt:
-										payload.status === TaskStatus.DONE ? new Date() : null,
-								}
-							: { position: idx },
-				}),
-			),
-		);
+    await Promise.all(
+      orderedTargetIds.map((id, idx) =>
+        tx.task.update({
+          where: { id },
+          data:
+            id === taskId
+              ? {
+                  status: payload.status,
+                  position: idx,
+                  completedAt:
+                    payload.status === TaskStatus.DONE ? new Date() : null,
+                }
+              : { position: idx },
+        }),
+      ),
+    );
 
-		return tx.task.findUnique({
-			where: { id: taskId },
-			select: taskListSelect,
-		});
-	});
+    return tx.task.findUnique({
+      where: { id: taskId },
+      select: taskListSelect,
+    });
+  });
+
+  if (moved) {
+    emitToProject(moved.projectId, "task:moved", moved);
+    emitToOrg(organizationId, "task:moved", moved);
+  }
+  return moved;
 };
 
 const createSubtask = async (
-	organizationId: string,
-	taskId: string,
-	payload: ICreateSubtaskPayload,
+  organizationId: string,
+  taskId: string,
+  payload: ICreateSubtaskPayload,
 ) => {
-	const task = await prisma.task.findFirst({
-		where: { id: taskId, organizationId, deletedAt: null },
-		select: { id: true },
-	});
-	if (!task) throw notFound();
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, organizationId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!task) throw notFound();
 
-	if (payload.assigneeId) {
-		await assertActiveOrgMember(organizationId, payload.assigneeId);
-	}
+  if (payload.assigneeId) {
+    await assertActiveOrgMember(organizationId, payload.assigneeId);
+  }
 
-	const position =
-		payload.position ??
-		((
-			await prisma.subTask.aggregate({
-				where: { taskId },
-				_max: { position: true },
-			})
-		)._max.position ?? -1) + 1;
+  const position =
+    payload.position ??
+    ((
+      await prisma.subTask.aggregate({
+        where: { taskId },
+        _max: { position: true },
+      })
+    )._max.position ?? -1) + 1;
 
-	return prisma.subTask.create({
-		data: {
-			taskId,
-			title: payload.title,
-			description: payload.description,
-			assigneeId: payload.assigneeId,
-			position,
-		},
-		select: subtaskSelect,
-	});
+  return prisma.subTask.create({
+    data: {
+      taskId,
+      title: payload.title,
+      description: payload.description,
+      assigneeId: payload.assigneeId,
+      position,
+    },
+    select: subtaskSelect,
+  });
 };
 
 const updateSubtask = async (
-	organizationId: string,
-	taskId: string,
-	subtaskId: string,
-	payload: IUpdateSubtaskPayload,
+  organizationId: string,
+  taskId: string,
+  subtaskId: string,
+  payload: IUpdateSubtaskPayload,
 ) => {
-	if (!Object.keys(payload).length) {
-		throw invalidField("body", "provide at least one field to update");
-	}
+  if (!Object.keys(payload).length) {
+    throw invalidField("body", "provide at least one field to update");
+  }
 
-	const subtask = await prisma.subTask.findFirst({
-		where: {
-			id: subtaskId,
-			taskId,
-			task: { organizationId, deletedAt: null },
-		},
-		select: { id: true },
-	});
-	if (!subtask) throw notFound();
+  const subtask = await prisma.subTask.findFirst({
+    where: {
+      id: subtaskId,
+      taskId,
+      task: { organizationId, deletedAt: null },
+    },
+    select: { id: true },
+  });
+  if (!subtask) throw notFound();
 
-	if (payload.assigneeId) {
-		await assertActiveOrgMember(organizationId, payload.assigneeId);
-	}
+  if (payload.assigneeId) {
+    await assertActiveOrgMember(organizationId, payload.assigneeId);
+  }
 
-	return prisma.subTask.update({
-		where: { id: subtaskId },
-		data: {
-			...(payload.title !== undefined && { title: payload.title }),
-			...(payload.description !== undefined && {
-				description: payload.description,
-			}),
-			...(payload.isCompleted !== undefined && {
-				isCompleted: payload.isCompleted,
-			}),
-			...(payload.assigneeId !== undefined && {
-				assigneeId: payload.assigneeId,
-			}),
-			...(payload.position !== undefined && { position: payload.position }),
-		},
-		select: subtaskSelect,
-	});
+  return prisma.subTask.update({
+    where: { id: subtaskId },
+    data: {
+      ...(payload.title !== undefined && { title: payload.title }),
+      ...(payload.description !== undefined && {
+        description: payload.description,
+      }),
+      ...(payload.isCompleted !== undefined && {
+        isCompleted: payload.isCompleted,
+      }),
+      ...(payload.assigneeId !== undefined && {
+        assigneeId: payload.assigneeId,
+      }),
+      ...(payload.position !== undefined && { position: payload.position }),
+    },
+    select: subtaskSelect,
+  });
 };
 
 const toggleSubtask = async (
-	organizationId: string,
-	taskId: string,
-	subtaskId: string,
+  organizationId: string,
+  taskId: string,
+  subtaskId: string,
 ) => {
-	const subtask = await prisma.subTask.findFirst({
-		where: {
-			id: subtaskId,
-			taskId,
-			task: { organizationId, deletedAt: null },
-		},
-		select: { id: true, isCompleted: true },
-	});
-	if (!subtask) throw notFound();
+  const subtask = await prisma.subTask.findFirst({
+    where: {
+      id: subtaskId,
+      taskId,
+      task: { organizationId, deletedAt: null },
+    },
+    select: { id: true, isCompleted: true },
+  });
+  if (!subtask) throw notFound();
 
-	return prisma.subTask.update({
-		where: { id: subtaskId },
-		data: { isCompleted: !subtask.isCompleted },
-		select: subtaskSelect,
-	});
+  return prisma.subTask.update({
+    where: { id: subtaskId },
+    data: { isCompleted: !subtask.isCompleted },
+    select: subtaskSelect,
+  });
 };
 
 const deleteSubtask = async (
-	organizationId: string,
-	taskId: string,
-	subtaskId: string,
+  organizationId: string,
+  taskId: string,
+  subtaskId: string,
 ) => {
-	const removed = await prisma.subTask.deleteMany({
-		where: {
-			id: subtaskId,
-			taskId,
-			task: { organizationId, deletedAt: null },
-		},
-	});
-	if (removed.count === 0) throw notFound();
+  const removed = await prisma.subTask.deleteMany({
+    where: {
+      id: subtaskId,
+      taskId,
+      task: { organizationId, deletedAt: null },
+    },
+  });
+  if (removed.count === 0) throw notFound();
 
-	return { id: subtaskId };
+  return { id: subtaskId };
 };
 
 export const TaskServices = {
-	createTask,
-	getTasks,
-	getTaskById,
-	updateTask,
-	deleteTask,
-	moveTask,
-	createSubtask,
-	updateSubtask,
-	toggleSubtask,
-	deleteSubtask,
+  createTask,
+  getTasks,
+  getTaskById,
+  updateTask,
+  deleteTask,
+  moveTask,
+  createSubtask,
+  updateSubtask,
+  toggleSubtask,
+  deleteSubtask,
 };

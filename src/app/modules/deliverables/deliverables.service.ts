@@ -1,332 +1,343 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { emitToOrg, emitToProject } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
 import {
-	DeliverableStatus,
-	type OrganizationRole,
-	WorkspaceType,
+  DeliverableStatus,
+  type OrganizationRole,
+  WorkspaceType,
 } from "@/generated/prisma/enums";
 import type {
-	IDeliverableListQuery,
-	IDeliverableUser,
-	IReviewDeliverablePayload,
-	ISubmitDeliverablePayload,
-	IUploadDeliverableVersionPayload,
+  IDeliverableListQuery,
+  IDeliverableUser,
+  IReviewDeliverablePayload,
+  ISubmitDeliverablePayload,
+  IUploadDeliverableVersionPayload,
 } from "./deliverables.interface";
 
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
-	"CLIENT_APPROVER",
-	"CLIENT_VIEWER",
+  "CLIENT_APPROVER",
+  "CLIENT_VIEWER",
 ];
 
 const deliverableSelect = {
-	id: true,
-	organizationId: true,
-	projectId: true,
-	title: true,
-	description: true,
-	status: true,
-	createdBy: true,
-	createdAt: true,
-	updatedAt: true,
-	creator: { select: { id: true, name: true, avatar: true } },
-	project: {
-		select: {
-			id: true,
-			name: true,
-			workspace: { select: { id: true, name: true, type: true } },
-		},
-	},
-	versions: {
-		orderBy: { versionNumber: "desc" },
-		select: {
-			id: true,
-			versionNumber: true,
-			fileUrl: true,
-			fileName: true,
-			changeNote: true,
-			uploadedBy: true,
-			createdAt: true,
-			approvals: {
-				orderBy: { reviewedAt: "desc" },
-				select: {
-					id: true,
-					status: true,
-					feedback: true,
-					reviewedAt: true,
-					reviewer: { select: { id: true, name: true, email: true } },
-				},
-			},
-		},
-	},
+  id: true,
+  organizationId: true,
+  projectId: true,
+  title: true,
+  description: true,
+  status: true,
+  createdBy: true,
+  createdAt: true,
+  updatedAt: true,
+  creator: { select: { id: true, name: true, avatar: true } },
+  project: {
+    select: {
+      id: true,
+      name: true,
+      workspace: { select: { id: true, name: true, type: true } },
+    },
+  },
+  versions: {
+    orderBy: { versionNumber: "desc" },
+    select: {
+      id: true,
+      versionNumber: true,
+      fileUrl: true,
+      fileName: true,
+      changeNote: true,
+      uploadedBy: true,
+      createdAt: true,
+      approvals: {
+        orderBy: { reviewedAt: "desc" },
+        select: {
+          id: true,
+          status: true,
+          feedback: true,
+          reviewedAt: true,
+          reviewer: { select: { id: true, name: true, email: true } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.DeliverableSelect;
 
 const notFound = () =>
-	new AppError(
-		httpStatus.NOT_FOUND,
-		MESSAGES.COMMON.NOT_FOUND,
-		ERROR_CODES.NOT_FOUND,
-	);
+  new AppError(
+    httpStatus.NOT_FOUND,
+    MESSAGES.COMMON.NOT_FOUND,
+    ERROR_CODES.NOT_FOUND,
+  );
 
 const resolveFileMetadata = async (
-	file?: Express.Multer.File,
-	fileUrl?: string,
-	fileName?: string,
+  file?: Express.Multer.File,
+  fileUrl?: string,
+  fileName?: string,
 ) => {
-	if (file) {
-		const uploaded = await uploadCloudinary(file.buffer);
-		return {
-			fileUrl: uploaded.secure_url,
-			fileName: fileName ?? file.originalname,
-		};
-	}
+  if (file) {
+    const uploaded = await uploadCloudinary(file.buffer);
+    return {
+      fileUrl: uploaded.secure_url,
+      fileName: fileName ?? file.originalname,
+    };
+  }
 
-	if (fileUrl && fileName) {
-		return { fileUrl, fileName };
-	}
+  if (fileUrl && fileName) {
+    return { fileUrl, fileName };
+  }
 
-	throw new AppError(
-		httpStatus.BAD_REQUEST,
-		"Either an uploaded file or both fileUrl and fileName are required.",
-		ERROR_CODES.VALIDATION_ERROR,
-	);
+  throw new AppError(
+    httpStatus.BAD_REQUEST,
+    "Either an uploaded file or both fileUrl and fileName are required.",
+    ERROR_CODES.VALIDATION_ERROR,
+  );
 };
 
 const buildVisibilityScope = (
-	user: IDeliverableUser,
+  user: IDeliverableUser,
 ): Prisma.DeliverableWhereInput => {
-	if (CLIENT_ORG_ROLES.includes(user.role)) {
-		return {
-			project: {
-				deletedAt: null,
-				workspace: { type: WorkspaceType.CLIENT },
-				members: { some: { userId: user.id } },
-			},
-		};
-	}
-	if (user.role === "TEAM_MEMBER") {
-		return {
-			project: {
-				deletedAt: null,
-				members: { some: { userId: user.id } },
-			},
-		};
-	}
-	return { project: { deletedAt: null } };
+  if (CLIENT_ORG_ROLES.includes(user.role)) {
+    return {
+      project: {
+        deletedAt: null,
+        workspace: { type: WorkspaceType.CLIENT },
+        members: { some: { userId: user.id } },
+      },
+    };
+  }
+  if (user.role === "TEAM_MEMBER") {
+    return {
+      project: {
+        deletedAt: null,
+        members: { some: { userId: user.id } },
+      },
+    };
+  }
+  return { project: { deletedAt: null } };
 };
 
 const submitDeliverable = async (
-	user: IDeliverableUser,
-	organizationId: string,
-	payload: ISubmitDeliverablePayload,
-	file?: Express.Multer.File,
+  user: IDeliverableUser,
+  organizationId: string,
+  payload: ISubmitDeliverablePayload,
+  file?: Express.Multer.File,
 ) => {
-	const project = await prisma.project.findFirst({
-		where: { id: payload.projectId, organizationId, deletedAt: null },
-		select: { id: true },
-	});
-	if (!project) throw notFound();
+  const project = await prisma.project.findFirst({
+    where: { id: payload.projectId, organizationId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!project) throw notFound();
 
-	const resolvedFile = await resolveFileMetadata(
-		file,
-		payload.fileUrl,
-		payload.fileName,
-	);
+  const resolvedFile = await resolveFileMetadata(
+    file,
+    payload.fileUrl,
+    payload.fileName,
+  );
 
-	return prisma.$transaction(async (tx) => {
-		const deliverable = await tx.deliverable.create({
-			data: {
-				organizationId,
-				projectId: payload.projectId,
-				title: payload.title,
-				description: payload.description,
-				status: DeliverableStatus.SUBMITTED,
-				createdBy: user.id,
-				versions: {
-					create: {
-						versionNumber: 1,
-						fileUrl: resolvedFile.fileUrl,
-						fileName: resolvedFile.fileName,
-						changeNote: payload.changeNote,
-						uploadedBy: user.id,
-					},
-				},
-			},
-			select: deliverableSelect,
-		});
+  const deliverable = await prisma.$transaction(async (tx) => {
+    return tx.deliverable.create({
+      data: {
+        organizationId,
+        projectId: payload.projectId,
+        title: payload.title,
+        description: payload.description,
+        status: DeliverableStatus.SUBMITTED,
+        createdBy: user.id,
+        versions: {
+          create: {
+            versionNumber: 1,
+            fileUrl: resolvedFile.fileUrl,
+            fileName: resolvedFile.fileName,
+            changeNote: payload.changeNote,
+            uploadedBy: user.id,
+          },
+        },
+      },
+      select: deliverableSelect,
+    });
+  });
 
-		return deliverable;
-	});
+  emitToOrg(organizationId, "deliverable:updated", deliverable);
+  emitToProject(deliverable.projectId, "deliverable:updated", deliverable);
+  return deliverable;
 };
 
 const uploadDeliverableVersion = async (
-	user: IDeliverableUser,
-	organizationId: string,
-	deliverableId: string,
-	payload: IUploadDeliverableVersionPayload,
-	file?: Express.Multer.File,
+  user: IDeliverableUser,
+  organizationId: string,
+  deliverableId: string,
+  payload: IUploadDeliverableVersionPayload,
+  file?: Express.Multer.File,
 ) => {
-	const existing = await prisma.deliverable.findFirst({
-		where: { id: deliverableId, organizationId, project: { deletedAt: null } },
-		select: { id: true },
-	});
-	if (!existing) throw notFound();
+  const existing = await prisma.deliverable.findFirst({
+    where: { id: deliverableId, organizationId, project: { deletedAt: null } },
+    select: { id: true },
+  });
+  if (!existing) throw notFound();
 
-	const resolvedFile = await resolveFileMetadata(
-		file,
-		payload.fileUrl,
-		payload.fileName,
-	);
+  const resolvedFile = await resolveFileMetadata(
+    file,
+    payload.fileUrl,
+    payload.fileName,
+  );
 
-	return prisma.$transaction(async (tx) => {
-		const latest = await tx.deliverableVersion.aggregate({
-			where: { deliverableId },
-			_max: { versionNumber: true },
-		});
-		const nextVersion = (latest._max.versionNumber ?? 0) + 1;
+  const updated = await prisma.$transaction(async (tx) => {
+    const latest = await tx.deliverableVersion.aggregate({
+      where: { deliverableId },
+      _max: { versionNumber: true },
+    });
+    const nextVersion = (latest._max.versionNumber ?? 0) + 1;
 
-		await tx.deliverableVersion.create({
-			data: {
-				deliverableId,
-				versionNumber: nextVersion,
-				fileUrl: resolvedFile.fileUrl,
-				fileName: resolvedFile.fileName,
-				changeNote: payload.changeNote,
-				uploadedBy: user.id,
-			},
-		});
+    await tx.deliverableVersion.create({
+      data: {
+        deliverableId,
+        versionNumber: nextVersion,
+        fileUrl: resolvedFile.fileUrl,
+        fileName: resolvedFile.fileName,
+        changeNote: payload.changeNote,
+        uploadedBy: user.id,
+      },
+    });
 
-		return tx.deliverable.update({
-			where: { id: deliverableId },
-			data: { status: DeliverableStatus.SUBMITTED },
-			select: deliverableSelect,
-		});
-	});
+    return tx.deliverable.update({
+      where: { id: deliverableId },
+      data: { status: DeliverableStatus.SUBMITTED },
+      select: deliverableSelect,
+    });
+  });
+
+  emitToOrg(organizationId, "deliverable:updated", updated);
+  emitToProject(updated.projectId, "deliverable:updated", updated);
+  return updated;
 };
 
 const getDeliverables = async (
-	user: IDeliverableUser,
-	organizationId: string,
-	query: IDeliverableListQuery,
+  user: IDeliverableUser,
+  organizationId: string,
+  query: IDeliverableListQuery,
 ) => {
-	const where: Prisma.DeliverableWhereInput = {
-		organizationId,
-		...buildVisibilityScope(user),
-		...(query.projectId && { projectId: query.projectId }),
-		...(query.status && { status: query.status }),
-	};
+  const where: Prisma.DeliverableWhereInput = {
+    organizationId,
+    ...buildVisibilityScope(user),
+    ...(query.projectId && { projectId: query.projectId }),
+    ...(query.status && { status: query.status }),
+  };
 
-	const [data, total] = await Promise.all([
-		prisma.deliverable.findMany({
-			where,
-			skip: (query.page - 1) * query.limit,
-			take: query.limit,
-			orderBy: { updatedAt: "desc" },
-			select: deliverableSelect,
-		}),
-		prisma.deliverable.count({ where }),
-	]);
+  const [data, total] = await Promise.all([
+    prisma.deliverable.findMany({
+      where,
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      orderBy: { updatedAt: "desc" },
+      select: deliverableSelect,
+    }),
+    prisma.deliverable.count({ where }),
+  ]);
 
-	return {
-		data,
-		meta: {
-			page: query.page,
-			limit: query.limit,
-			total,
-			totalPage: Math.ceil(total / query.limit),
-		},
-	};
+  return {
+    data,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPage: Math.ceil(total / query.limit),
+    },
+  };
 };
 
 const getDeliverableById = async (
-	user: IDeliverableUser,
-	organizationId: string,
-	deliverableId: string,
+  user: IDeliverableUser,
+  organizationId: string,
+  deliverableId: string,
 ) => {
-	const deliverable = await prisma.deliverable.findFirst({
-		where: {
-			id: deliverableId,
-			organizationId,
-			...buildVisibilityScope(user),
-		},
-		select: deliverableSelect,
-	});
-	if (!deliverable) throw notFound();
+  const deliverable = await prisma.deliverable.findFirst({
+    where: {
+      id: deliverableId,
+      organizationId,
+      ...buildVisibilityScope(user),
+    },
+    select: deliverableSelect,
+  });
+  if (!deliverable) throw notFound();
 
-	return deliverable;
+  return deliverable;
 };
 
 // Version lock: once a version has been reviewed, reject subsequent reviews on that version
 const reviewDeliverable = async (
-	user: IDeliverableUser,
-	organizationId: string,
-	deliverableId: string,
-	payload: IReviewDeliverablePayload,
+  user: IDeliverableUser,
+  organizationId: string,
+  deliverableId: string,
+  payload: IReviewDeliverablePayload,
 ) => {
-	return prisma.$transaction(async (tx) => {
-		const deliverable = await tx.deliverable.findFirst({
-			where: {
-				id: deliverableId,
-				organizationId,
-				...buildVisibilityScope(user),
-			},
-			select: {
-				id: true,
-				versions: {
-					orderBy: { versionNumber: "desc" },
-					select: { id: true, versionNumber: true },
-				},
-			},
-		});
-		if (!deliverable || deliverable.versions.length === 0) throw notFound();
+  const reviewed = await prisma.$transaction(async (tx) => {
+    const deliverable = await tx.deliverable.findFirst({
+      where: {
+        id: deliverableId,
+        organizationId,
+        ...buildVisibilityScope(user),
+      },
+      select: {
+        id: true,
+        versions: {
+          orderBy: { versionNumber: "desc" },
+          select: { id: true, versionNumber: true },
+        },
+      },
+    });
+    if (!deliverable || deliverable.versions.length === 0) throw notFound();
 
-		const targetVersion = payload.versionId
-			? deliverable.versions.find((v) => v.id === payload.versionId)
-			: deliverable.versions[0];
-		if (!targetVersion) throw notFound();
+    const targetVersion = payload.versionId
+      ? deliverable.versions.find((v) => v.id === payload.versionId)
+      : deliverable.versions[0];
+    if (!targetVersion) throw notFound();
 
-		const existingApproval = await tx.approval.findFirst({
-			where: { versionId: targetVersion.id },
-			select: { id: true },
-		});
-		if (existingApproval) {
-			throw new AppError(
-				httpStatus.CONFLICT,
-				MESSAGES.DELIVERABLE.ALREADY_DECIDED,
-				ERROR_CODES.DELIVERABLE_ALREADY_DECIDED,
-			);
-		}
+    const existingApproval = await tx.approval.findFirst({
+      where: { versionId: targetVersion.id },
+      select: { id: true },
+    });
+    if (existingApproval) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        MESSAGES.DELIVERABLE.ALREADY_DECIDED,
+        ERROR_CODES.DELIVERABLE_ALREADY_DECIDED,
+      );
+    }
 
-		await tx.approval.create({
-			data: {
-				deliverableId,
-				versionId: targetVersion.id,
-				reviewedBy: user.id,
-				status: payload.status,
-				feedback: payload.feedback,
-			},
-		});
+    await tx.approval.create({
+      data: {
+        deliverableId,
+        versionId: targetVersion.id,
+        reviewedBy: user.id,
+        status: payload.status,
+        feedback: payload.feedback,
+      },
+    });
 
-		const nextDeliverableStatus =
-			payload.status === "APPROVED"
-				? DeliverableStatus.APPROVED
-				: DeliverableStatus.CHANGES_REQUESTED;
+    const nextDeliverableStatus =
+      payload.status === "APPROVED"
+        ? DeliverableStatus.APPROVED
+        : DeliverableStatus.CHANGES_REQUESTED;
 
-		return tx.deliverable.update({
-			where: { id: deliverableId },
-			data: { status: nextDeliverableStatus },
-			select: deliverableSelect,
-		});
-	});
+    return tx.deliverable.update({
+      where: { id: deliverableId },
+      data: { status: nextDeliverableStatus },
+      select: deliverableSelect,
+    });
+  });
+
+  emitToOrg(organizationId, "deliverable:reviewed", reviewed);
+  emitToProject(reviewed.projectId, "deliverable:reviewed", reviewed);
+  return reviewed;
 };
 
 export const DeliverableServices = {
-	submitDeliverable,
-	uploadDeliverableVersion,
-	getDeliverables,
-	getDeliverableById,
-	reviewDeliverable,
+  submitDeliverable,
+  uploadDeliverableVersion,
+  getDeliverables,
+  getDeliverableById,
+  reviewDeliverable,
 };

@@ -1,262 +1,269 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { emitToOrg, emitToProject } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
-	CommentVisibility,
-	type OrganizationRole,
-	WorkspaceType,
+  CommentVisibility,
+  type OrganizationRole,
+  WorkspaceType,
 } from "@/generated/prisma/enums";
 import type {
-	ICommentListQuery,
-	ICommentUser,
-	ICreateCommentPayload,
-	IToggleCommentVisibilityPayload,
-	IUpdateCommentPayload,
+  ICommentListQuery,
+  ICommentUser,
+  ICreateCommentPayload,
+  IToggleCommentVisibilityPayload,
+  IUpdateCommentPayload,
 } from "./comments.interface";
 
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
-	"CLIENT_APPROVER",
-	"CLIENT_VIEWER",
+  "CLIENT_APPROVER",
+  "CLIENT_VIEWER",
 ];
 const MANAGER_ROLES: OrganizationRole[] = ["ORG_ADMIN", "PROJECT_MANAGER"];
 
 const commentSelect = {
-	id: true,
-	organizationId: true,
-	taskId: true,
-	projectId: true,
-	userId: true,
-	parentId: true,
-	content: true,
-	visibility: true,
-	editedAt: true,
-	createdAt: true,
-	updatedAt: true,
-	author: { select: { id: true, name: true, email: true, avatar: true } },
+  id: true,
+  organizationId: true,
+  taskId: true,
+  projectId: true,
+  userId: true,
+  parentId: true,
+  content: true,
+  visibility: true,
+  editedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  author: { select: { id: true, name: true, email: true, avatar: true } },
 } satisfies Prisma.CommentSelect;
 
 const notFound = () =>
-	new AppError(
-		httpStatus.NOT_FOUND,
-		MESSAGES.COMMON.NOT_FOUND,
-		ERROR_CODES.NOT_FOUND,
-	);
+  new AppError(
+    httpStatus.NOT_FOUND,
+    MESSAGES.COMMON.NOT_FOUND,
+    ERROR_CODES.NOT_FOUND,
+  );
 
 const assertTargetExists = async (
-	user: ICommentUser,
-	organizationId: string,
-	taskId?: string,
-	projectId?: string,
+  user: ICommentUser,
+  organizationId: string,
+  taskId?: string,
+  projectId?: string,
 ) => {
-	const isClient = CLIENT_ORG_ROLES.includes(user.role);
+  const isClient = CLIENT_ORG_ROLES.includes(user.role);
 
-	if (taskId) {
-		const task = await prisma.task.findFirst({
-			where: {
-				id: taskId,
-				organizationId,
-				deletedAt: null,
-				project: {
-					deletedAt: null,
-					...(isClient && {
-						workspace: { type: WorkspaceType.CLIENT },
-						members: { some: { userId: user.id } },
-					}),
-				},
-			},
-			select: { id: true, projectId: true },
-		});
-		if (!task) throw notFound();
-		return { projectId: projectId ?? task.projectId };
-	}
+  if (taskId) {
+    const task = await prisma.task.findFirst({
+      where: {
+        id: taskId,
+        organizationId,
+        deletedAt: null,
+        project: {
+          deletedAt: null,
+          ...(isClient && {
+            workspace: { type: WorkspaceType.CLIENT },
+            members: { some: { userId: user.id } },
+          }),
+        },
+      },
+      select: { id: true, projectId: true },
+    });
+    if (!task) throw notFound();
+    return { projectId: projectId ?? task.projectId };
+  }
 
-	if (projectId) {
-		const project = await prisma.project.findFirst({
-			where: {
-				id: projectId,
-				organizationId,
-				deletedAt: null,
-				...(isClient && {
-					workspace: { type: WorkspaceType.CLIENT },
-					members: { some: { userId: user.id } },
-				}),
-			},
-			select: { id: true },
-		});
-		if (!project) throw notFound();
-	}
+  if (projectId) {
+    const project = await prisma.project.findFirst({
+      where: {
+        id: projectId,
+        organizationId,
+        deletedAt: null,
+        ...(isClient && {
+          workspace: { type: WorkspaceType.CLIENT },
+          members: { some: { userId: user.id } },
+        }),
+      },
+      select: { id: true },
+    });
+    if (!project) throw notFound();
+  }
 
-	return { projectId };
+  return { projectId };
 };
 
 const createComment = async (
-	user: ICommentUser,
-	organizationId: string,
-	payload: ICreateCommentPayload,
+  user: ICommentUser,
+  organizationId: string,
+  payload: ICreateCommentPayload,
 ) => {
-	const { projectId } = await assertTargetExists(
-		user,
-		organizationId,
-		payload.taskId,
-		payload.projectId,
-	);
+  const { projectId } = await assertTargetExists(
+    user,
+    organizationId,
+    payload.taskId,
+    payload.projectId,
+  );
 
-	// Client roles can only post CLIENT_VISIBLE comments
-	const visibility = CLIENT_ORG_ROLES.includes(user.role)
-		? CommentVisibility.CLIENT_VISIBLE
-		: payload.visibility;
+  // Client roles can only post CLIENT_VISIBLE comments
+  const visibility = CLIENT_ORG_ROLES.includes(user.role)
+    ? CommentVisibility.CLIENT_VISIBLE
+    : payload.visibility;
 
-	if (payload.parentId) {
-		const parent = await prisma.comment.findFirst({
-			where: { id: payload.parentId, organizationId, deletedAt: null },
-			select: { id: true },
-		});
-		if (!parent) throw notFound();
-	}
+  if (payload.parentId) {
+    const parent = await prisma.comment.findFirst({
+      where: { id: payload.parentId, organizationId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!parent) throw notFound();
+  }
 
-	return prisma.comment.create({
-		data: {
-			organizationId,
-			taskId: payload.taskId,
-			projectId,
-			userId: user.id,
-			parentId: payload.parentId,
-			content: payload.content,
-			visibility,
-		},
-		select: commentSelect,
-	});
+  const created = await prisma.comment.create({
+    data: {
+      organizationId,
+      taskId: payload.taskId,
+      projectId,
+      userId: user.id,
+      parentId: payload.parentId,
+      content: payload.content,
+      visibility,
+    },
+    select: commentSelect,
+  });
+
+  emitToOrg(organizationId, "comment:created", created);
+  if (created.projectId) {
+    emitToProject(created.projectId, "comment:created", created);
+  }
+  return created;
 };
 
 const getComments = async (
-	user: ICommentUser,
-	organizationId: string,
-	query: ICommentListQuery,
+  user: ICommentUser,
+  organizationId: string,
+  query: ICommentListQuery,
 ) => {
-	await assertTargetExists(user, organizationId, query.taskId, query.projectId);
+  await assertTargetExists(user, organizationId, query.taskId, query.projectId);
 
-	const isClient = CLIENT_ORG_ROLES.includes(user.role);
-	const where: Prisma.CommentWhereInput = {
-		organizationId,
-		deletedAt: null,
-		...(query.taskId && { taskId: query.taskId }),
-		...(query.projectId && { projectId: query.projectId }),
-		// Server-side enforcement: never expose INTERNAL comments to client roles
-		...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
-	};
+  const isClient = CLIENT_ORG_ROLES.includes(user.role);
+  const where: Prisma.CommentWhereInput = {
+    organizationId,
+    deletedAt: null,
+    ...(query.taskId && { taskId: query.taskId }),
+    ...(query.projectId && { projectId: query.projectId }),
+    // Server-side enforcement: never expose INTERNAL comments to client roles
+    ...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
+  };
 
-	const [data, total] = await Promise.all([
-		prisma.comment.findMany({
-			where,
-			skip: (query.page - 1) * query.limit,
-			take: query.limit,
-			orderBy: { createdAt: "asc" },
-			select: commentSelect,
-		}),
-		prisma.comment.count({ where }),
-	]);
+  const [data, total] = await Promise.all([
+    prisma.comment.findMany({
+      where,
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      orderBy: { createdAt: "asc" },
+      select: commentSelect,
+    }),
+    prisma.comment.count({ where }),
+  ]);
 
-	return {
-		data,
-		meta: {
-			page: query.page,
-			limit: query.limit,
-			total,
-			totalPage: Math.ceil(total / query.limit),
-		},
-	};
+  return {
+    data,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPage: Math.ceil(total / query.limit),
+    },
+  };
 };
 
 const assertAuthorOrManager = (
-	authorId: string,
-	user: ICommentUser,
-	errorMessage: string,
+  authorId: string,
+  user: ICommentUser,
+  errorMessage: string,
 ) => {
-	if (authorId !== user.id && !MANAGER_ROLES.includes(user.role)) {
-		throw new AppError(
-			httpStatus.FORBIDDEN,
-			errorMessage,
-			ERROR_CODES.FORBIDDEN,
-		);
-	}
+  if (authorId !== user.id && !MANAGER_ROLES.includes(user.role)) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      errorMessage,
+      ERROR_CODES.FORBIDDEN,
+    );
+  }
 };
 
 const updateComment = async (
-	user: ICommentUser,
-	organizationId: string,
-	commentId: string,
-	payload: IUpdateCommentPayload,
+  user: ICommentUser,
+  organizationId: string,
+  commentId: string,
+  payload: IUpdateCommentPayload,
 ) => {
-	const comment = await prisma.comment.findFirst({
-		where: { id: commentId, organizationId, deletedAt: null },
-		select: { id: true, userId: true },
-	});
-	if (!comment) throw notFound();
+  const comment = await prisma.comment.findFirst({
+    where: { id: commentId, organizationId, deletedAt: null },
+    select: { id: true, userId: true },
+  });
+  if (!comment) throw notFound();
 
-	assertAuthorOrManager(comment.userId, user, MESSAGES.COMMENT.EDIT_FORBIDDEN);
+  assertAuthorOrManager(comment.userId, user, MESSAGES.COMMENT.EDIT_FORBIDDEN);
 
-	return prisma.comment.update({
-		where: { id: commentId },
-		data: {
-			content: payload.content,
-			editedAt: new Date(),
-		},
-		select: commentSelect,
-	});
+  return prisma.comment.update({
+    where: { id: commentId },
+    data: {
+      content: payload.content,
+      editedAt: new Date(),
+    },
+    select: commentSelect,
+  });
 };
 
 const toggleVisibility = async (
-	organizationId: string,
-	commentId: string,
-	payload: IToggleCommentVisibilityPayload,
+  organizationId: string,
+  commentId: string,
+  payload: IToggleCommentVisibilityPayload,
 ) => {
-	const comment = await prisma.comment.findFirst({
-		where: { id: commentId, organizationId, deletedAt: null },
-		select: { id: true, visibility: true },
-	});
-	if (!comment) throw notFound();
+  const comment = await prisma.comment.findFirst({
+    where: { id: commentId, organizationId, deletedAt: null },
+    select: { id: true, visibility: true },
+  });
+  if (!comment) throw notFound();
 
-	const nextVisibility =
-		payload.visibility ??
-		(comment.visibility === CommentVisibility.INTERNAL
-			? CommentVisibility.CLIENT_VISIBLE
-			: CommentVisibility.INTERNAL);
+  const nextVisibility =
+    payload.visibility ??
+    (comment.visibility === CommentVisibility.INTERNAL
+      ? CommentVisibility.CLIENT_VISIBLE
+      : CommentVisibility.INTERNAL);
 
-	return prisma.comment.update({
-		where: { id: commentId },
-		data: { visibility: nextVisibility },
-		select: commentSelect,
-	});
+  return prisma.comment.update({
+    where: { id: commentId },
+    data: { visibility: nextVisibility },
+    select: commentSelect,
+  });
 };
 
 const deleteComment = async (
-	user: ICommentUser,
-	organizationId: string,
-	commentId: string,
+  user: ICommentUser,
+  organizationId: string,
+  commentId: string,
 ) => {
-	const comment = await prisma.comment.findFirst({
-		where: { id: commentId, organizationId, deletedAt: null },
-		select: { id: true, userId: true },
-	});
-	if (!comment) throw notFound();
+  const comment = await prisma.comment.findFirst({
+    where: { id: commentId, organizationId, deletedAt: null },
+    select: { id: true, userId: true },
+  });
+  if (!comment) throw notFound();
 
-	assertAuthorOrManager(comment.userId, user, MESSAGES.COMMENT.EDIT_FORBIDDEN);
+  assertAuthorOrManager(comment.userId, user, MESSAGES.COMMENT.EDIT_FORBIDDEN);
 
-	const deletedAt = new Date();
-	await prisma.comment.update({
-		where: { id: commentId },
-		data: { deletedAt },
-	});
+  const deletedAt = new Date();
+  await prisma.comment.update({
+    where: { id: commentId },
+    data: { deletedAt },
+  });
 
-	return { id: commentId, deletedAt };
+  return { id: commentId, deletedAt };
 };
 
 export const CommentServices = {
-	createComment,
-	getComments,
-	updateComment,
-	toggleVisibility,
-	deleteComment,
+  createComment,
+  getComments,
+  updateComment,
+  toggleVisibility,
+  deleteComment,
 };

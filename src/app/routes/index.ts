@@ -10,86 +10,86 @@ import { NotificationRoutes } from "../modules/notifications/notifications.route
 import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
 import { PaymentRoutes } from "../modules/payments/payments.route";
 import {
-	ProjectRoutes,
-	TaskDependencyRoutes,
+  ProjectRoutes,
+  TaskDependencyRoutes,
 } from "../modules/projects/project.route";
 import { TaskRoutes } from "../modules/tasks/tasks.route";
 import { WorkspacesRoutes } from "../modules/workspaces/workspaces.route";
 import { HealthRoutes } from "./health.route";
 
 interface IModuleRoute {
-	path: string;
-	route: Router;
+  path: string;
+  route: Router;
 }
 
 const router = Router();
 
 const moduleRoutes: IModuleRoute[] = [
-	{
-		path: "/health",
-		route: HealthRoutes,
-	},
-	{
-		path: "/auth",
-		route: AuthRoutes,
-	},
-	{
-		path: "/organizations",
-		route: OrganizationsRoutes,
-	},
-	{
-		path: "/invitations",
-		route: InvitationRoutes,
-	},
-	{
-		path: "/workspaces",
-		route: WorkspacesRoutes,
-	},
-	{
-		path: "/projects",
-		route: ProjectRoutes,
-	},
-	{
-		path: "/tasks",
-		route: TaskRoutes,
-	},
-	{
-		path: "/comments",
-		route: CommentRoutes,
-	},
-	{
-		path: "/attachments",
-		route: AttachmentRoutes,
-	},
-	{
-		path: "/deliverables",
-		route: DeliverableRoutes,
-	},
-	{
-		path: "/notifications",
-		route: NotificationRoutes,
-	},
-	{
-		path: "/payments",
-		route: PaymentRoutes,
-	},
-	{
-		path: "/admin",
-		route: AdminRoutes,
-	},
-	{
-		path: "/",
-		route: ColumnRoutes,
-	},
-	{
-		path: "/",
-		route: TaskDependencyRoutes,
-	},
+  {
+    path: "/health",
+    route: HealthRoutes,
+  },
+  {
+    path: "/auth",
+    route: AuthRoutes,
+  },
+  {
+    path: "/organizations",
+    route: OrganizationsRoutes,
+  },
+  {
+    path: "/invitations",
+    route: InvitationRoutes,
+  },
+  {
+    path: "/workspaces",
+    route: WorkspacesRoutes,
+  },
+  {
+    path: "/projects",
+    route: ProjectRoutes,
+  },
+  {
+    path: "/tasks",
+    route: TaskRoutes,
+  },
+  {
+    path: "/comments",
+    route: CommentRoutes,
+  },
+  {
+    path: "/attachments",
+    route: AttachmentRoutes,
+  },
+  {
+    path: "/deliverables",
+    route: DeliverableRoutes,
+  },
+  {
+    path: "/notifications",
+    route: NotificationRoutes,
+  },
+  {
+    path: "/payments",
+    route: PaymentRoutes,
+  },
+  {
+    path: "/admin",
+    route: AdminRoutes,
+  },
+  {
+    path: "/",
+    route: ColumnRoutes,
+  },
+  {
+    path: "/",
+    route: TaskDependencyRoutes,
+  },
 ];
 
 // Dynamically mount all feature module routers under /api/v1
 moduleRoutes.forEach((route) => {
-	router.use(route.path, route.route);
+  router.use(route.path, route.route);
 });
 
 export default router;
