@@ -1,11 +1,14 @@
 import { Router } from "express";
+import { AdminRoutes } from "../modules/admin/admin.route";
 import { AttachmentRoutes } from "../modules/attachments/attachments.route";
 import { AuthRoutes } from "../modules/auth/auth.route";
 import { ColumnRoutes } from "../modules/columns/column.route";
 import { CommentRoutes } from "../modules/comments/comments.route";
 import { DeliverableRoutes } from "../modules/deliverables/deliverables.route";
 import { InvitationRoutes } from "../modules/invitations/invitations.routes";
+import { NotificationRoutes } from "../modules/notifications/notifications.route";
 import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
+import { PaymentRoutes } from "../modules/payments/payments.route";
 import {
 	ProjectRoutes,
 	TaskDependencyRoutes,
@@ -61,6 +64,18 @@ const moduleRoutes: IModuleRoute[] = [
 	{
 		path: "/deliverables",
 		route: DeliverableRoutes,
+	},
+	{
+		path: "/notifications",
+		route: NotificationRoutes,
+	},
+	{
+		path: "/payments",
+		route: PaymentRoutes,
+	},
+	{
+		path: "/admin",
+		route: AdminRoutes,
 	},
 	{
 		path: "/",

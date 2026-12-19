@@ -8,25 +8,50 @@ import { verifyToken } from "../utils/jwt";
 
 let io: SocketIOServer | null = null;
 
+function extractCookieToken(
+	cookieHeader: string | undefined,
+	name: string,
+): string | undefined {
+	if (!cookieHeader) return undefined;
+	const parts = cookieHeader.split(";");
+	for (const part of parts) {
+		const [key, ...rest] = part.trim().split("=");
+		if (key === name) {
+			return decodeURIComponent(rest.join("="));
+		}
+	}
+	return undefined;
+}
+
 export const initSocket = (server: HttpServer): SocketIOServer => {
+	const allowedOrigins = Array.from(
+		new Set([config.clientUrl, config.frontendUrl].filter(Boolean)),
+	);
+
 	io = new SocketIOServer(server, {
 		cors: {
-			origin: config.clientUrl,
+			origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
 			credentials: true,
 		},
 	});
 
-	// Verify JWT access token before allowing socket connections or room joins
+	// Verify JWT access token from HttpOnly cookie, auth payload, or Bearer header
 	io.use((socket, next) => {
+		const cookieToken = extractCookieToken(
+			socket.handshake.headers?.cookie,
+			"accessToken",
+		);
 		const authHeader = socket.handshake.headers?.authorization;
 		const bearerToken =
 			typeof authHeader === "string" && authHeader.startsWith("Bearer ")
 				? authHeader.slice(7).trim()
 				: undefined;
 		const token =
+			cookieToken ||
 			(typeof socket.handshake.auth?.token === "string"
 				? socket.handshake.auth.token
-				: undefined) || bearerToken;
+				: undefined) ||
+			bearerToken;
 
 		if (!token) {
 			return next(new Error(MESSAGES.AUTH.UNAUTHENTICATED));
@@ -42,6 +67,11 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
 	});
 
 	io.on("connection", (socket) => {
+		const userId = (socket.data.user as { userId?: string } | undefined)
+			?.userId;
+		if (userId) {
+			void socket.join(`user:${userId}`);
+		}
 		logger.info(`Socket connected: ${socket.id}`);
 
 		socket.on("disconnect", (reason) => {
