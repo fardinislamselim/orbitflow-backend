@@ -1,6 +1,18 @@
-import { OAuth2Client } from "google-auth-library";
+import { OAuth2Client, type TokenPayload } from "google-auth-library";
+import config from "@/app/config";
+import { MESSAGES } from "@/app/constants";
+import { ERROR_CODES } from "@/app/constants/errorCodes";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import prisma from "@/app/lib/prisma";
-import {
+import redis from "@/app/lib/redis";
+import AppError from "@/app/utils/AppError";
+import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
+import generateOTP from "@/app/utils/generateOtp";
+import { generateToken, verifyToken } from "@/app/utils/jwt";
+import { comparePassword, generateHashPassword } from "@/app/utils/password";
+import { sentEmail } from "@/app/utils/sentEmail";
+import { AuthProvider, PlatformRole } from "@/generated/prisma/enums";
+import type {
 	IForgotPassword,
 	IGoogleLogin,
 	IJwtPayload,
@@ -14,17 +26,8 @@ import {
 	IVerifyEmail,
 	IVerifyResetOtp,
 } from "./auth.interface";
-import AppError from "@/app/utils/AppError";
-import { comparePassword, generateHashPassword } from "@/app/utils/password";
-import { generateToken, verifyToken } from "@/app/utils/jwt";
-import config from "@/app/config";
-import { ERROR_CODES } from "@/app/constants/errorCodes";
-import generateOTP from "@/app/utils/generateOtp";
-import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
-import redis from "@/app/lib/redis";
-import { AuthProvider, PlatformRole } from "@/generated/prisma/enums";
-import { sentEmail } from "@/app/utils/sentEmail";
-import { MESSAGES } from "@/app/constants";
+
+const googleClient = new OAuth2Client();
 
 // Registration pending data lives in Redis for 10 minutes until the OTP is verified.
 const REGISTRATION_TTL_SECONDS = 600;
@@ -186,6 +189,13 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		"Email Verification Successful",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.EMAIL_VERIFIED",
+		description: `${user.name} verified their email address`,
+		metadata: { email: user.email },
+	});
+
 	return {
 		id: user.id,
 		name: user.name,
@@ -194,13 +204,76 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 	};
 };
 
+const buildAuthResult = async (user: {
+	id: string;
+	name: string;
+	email: string;
+	avatar?: string | null;
+	role: PlatformRole;
+	emailVerified: boolean;
+}) => {
+	const jwtPayload: IJwtPayload = {
+		userId: user.id,
+		email: user.email,
+		name: user.name,
+		role: user.role,
+	};
+
+	const [accessToken, refreshToken] = await Promise.all([
+		generateToken(
+			jwtPayload,
+			config.jwt.accessSecret,
+			config.jwt.accessExpiresIn,
+		),
+		generateToken(
+			jwtPayload,
+			config.jwt.refreshSecret,
+			config.jwt.refreshExpiresIn,
+		),
+	]);
+
+	return {
+		user: {
+			id: user.id,
+			name: user.name,
+			email: user.email,
+			avatar: user.avatar ?? null,
+			role: user.role,
+			emailVerified: user.emailVerified,
+		},
+		tokens: { accessToken, refreshToken },
+	};
+};
+
 const login = async (payload: ILogin) => {
 	const email = payload.email.toLowerCase().trim();
 
 	const user = await prisma.user.findUnique({ where: { email } });
 
-	// Generic message for both missing user and wrong password (no user enumeration).
-	if (!user || !user.password) {
+	// Keep the response generic for unknown users to avoid user enumeration.
+	if (!user) {
+		throw new AppError(
+			401,
+			MESSAGES.AUTH.INVALID_CREDENTIALS,
+			ERROR_CODES.INVALID_CREDENTIALS,
+		);
+	}
+
+	// If the account was created via Google and has no password, guide the user to Google sign-in.
+	if (!user.password) {
+		const googleAccount = await prisma.authAccount.findFirst({
+			where: { userId: user.id, provider: AuthProvider.GOOGLE },
+			select: { id: true },
+		});
+
+		if (googleAccount) {
+			throw new AppError(
+				400,
+				MESSAGES.AUTH.GOOGLE_ACCOUNT_ONLY,
+				ERROR_CODES.BAD_REQUEST,
+			);
+		}
+
 		throw new AppError(
 			401,
 			MESSAGES.AUTH.INVALID_CREDENTIALS,
@@ -229,84 +302,105 @@ const login = async (payload: ILogin) => {
 		);
 	}
 
-	const jwtPayload: IJwtPayload = {
+	await ActivityLogServices.recordAuthActivity({
 		userId: user.id,
-		email: user.email,
-		name: user.name,
-		role: user.role,
-	};
+		action: "AUTH.LOGIN",
+		description: `${user.name} signed in with email and password`,
+		metadata: { email: user.email },
+	});
 
-	const [accessToken, refreshToken] = await Promise.all([
-		generateToken(
-			jwtPayload,
-			config.jwt.accessSecret,
-			config.jwt.accessExpiresIn,
-		),
-		generateToken(
-			jwtPayload,
-			config.jwt.refreshSecret,
-			config.jwt.refreshExpiresIn,
-		),
-	]);
-
-	return {
-		user: {
-			id: user.id,
-			name: user.name,
-			email: user.email,
-			role: user.role,
-			emailVerified: user.emailVerified,
-		},
-		tokens: { accessToken, refreshToken },
-	};
+	return buildAuthResult(user);
 };
 
-interface GoogleUserProfile {
-	sub: string;
+interface ResolvedGoogleProfile {
 	email: string;
-	name?: string;
-	picture?: string;
-	email_verified?: boolean;
+	name: string;
+	avatar: string | null;
+	providerAccountId: string;
+	emailVerified: boolean;
 }
 
-const googleClient = new OAuth2Client();
+interface GoogleUserInfoResponse {
+	sub?: string;
+	email?: string;
+	email_verified?: boolean;
+	name?: string;
+	picture?: string;
+}
 
-const googleLogin = async (payload: IGoogleLogin) => {
-	let profile: GoogleUserProfile | null = null;
-
+const resolveGoogleProfile = async (
+	payload: IGoogleLogin,
+): Promise<ResolvedGoogleProfile> => {
 	if (payload.idToken) {
-		if (!config.googleClientId) {
+		if (!config.oAuthClientId) {
 			throw new AppError(
 				500,
 				"Google OAuth is not configured on the server.",
 				ERROR_CODES.INTERNAL_SERVER_ERROR,
 			);
 		}
+
+		let googleTokenPayload: TokenPayload | undefined;
+
 		try {
 			const ticket = await googleClient.verifyIdToken({
 				idToken: payload.idToken,
-				audience: config.googleClientId,
+				audience: config.oAuthClientId,
 			});
-			const ticketPayload = ticket.getPayload();
-			if (ticketPayload?.sub && ticketPayload.email) {
-				profile = {
-					sub: ticketPayload.sub,
-					email: ticketPayload.email,
-					name: ticketPayload.name,
-					picture: ticketPayload.picture,
-					email_verified: ticketPayload.email_verified,
-				};
-			}
-		} catch {
+
+			googleTokenPayload = ticket.getPayload() ?? undefined;
+		} catch (error) {
+			console.log("Google token verification failed", error);
 			throw new AppError(
 				401,
-				"Invalid Google ID token.",
+				"Invalid or expired Google ID token.",
 				ERROR_CODES.INVALID_TOKEN,
 			);
 		}
-	} else if (payload.accessToken) {
+
+		if (!googleTokenPayload?.email || !googleTokenPayload.sub) {
+			throw new AppError(
+				400,
+				"Google account email or ID is missing.",
+				ERROR_CODES.BAD_REQUEST,
+			);
+		}
+
+		const email = googleTokenPayload.email.toLowerCase().trim();
+		return {
+			email,
+			name: googleTokenPayload.name?.trim() || email.split("@")[0] || "OrbitFlow User",
+			avatar: googleTokenPayload.picture || null,
+			providerAccountId: googleTokenPayload.sub,
+			emailVerified: Boolean(googleTokenPayload.email_verified),
+		};
+	}
+
+	if (payload.accessToken) {
+		let tokenInfo: Awaited<ReturnType<typeof googleClient.getTokenInfo>>;
+
 		try {
-			const response = await fetch(
+			tokenInfo = await googleClient.getTokenInfo(payload.accessToken);
+		} catch (error) {
+			console.log("Google access token verification failed", error);
+			throw new AppError(
+				401,
+				"Invalid or expired Google access token.",
+				ERROR_CODES.INVALID_TOKEN,
+			);
+		}
+
+		if (config.oAuthClientId && tokenInfo.aud !== config.oAuthClientId) {
+			throw new AppError(
+				401,
+				"Invalid Google access token audience.",
+				ERROR_CODES.INVALID_TOKEN,
+			);
+		}
+
+		let userInfo: GoogleUserInfoResponse = {};
+		try {
+			const userInfoResponse = await fetch(
 				"https://www.googleapis.com/oauth2/v3/userinfo",
 				{
 					headers: {
@@ -314,61 +408,105 @@ const googleLogin = async (payload: IGoogleLogin) => {
 					},
 				},
 			);
-			if (!response.ok) {
-				throw new Error("Failed to fetch Google user info");
+
+			if (userInfoResponse.ok) {
+				userInfo = (await userInfoResponse.json()) as GoogleUserInfoResponse;
 			}
-			const data = (await response.json()) as Partial<GoogleUserProfile>;
-			if (data.sub && data.email) {
-				profile = {
-					sub: data.sub,
-					email: data.email,
-					name: data.name,
-					picture: data.picture,
-					email_verified: data.email_verified,
-				};
-			}
-		} catch {
+		} catch (error) {
+			console.log("Failed to fetch Google userinfo", error);
+		}
+
+		const rawEmail = tokenInfo.email || userInfo.email;
+		const providerAccountId =
+			tokenInfo.sub || tokenInfo.user_id || userInfo.sub;
+
+		if (!rawEmail || !providerAccountId) {
 			throw new AppError(
-				401,
-				"Invalid Google access token.",
-				ERROR_CODES.INVALID_TOKEN,
+				400,
+				"Google account email or ID is missing.",
+				ERROR_CODES.BAD_REQUEST,
 			);
 		}
+
+		const email = rawEmail.toLowerCase().trim();
+		return {
+			email,
+			name: userInfo.name?.trim() || email.split("@")[0] || "OrbitFlow User",
+			avatar: userInfo.picture || null,
+			providerAccountId,
+			emailVerified: Boolean(
+				tokenInfo.email_verified ?? userInfo.email_verified,
+			),
+		};
 	}
 
-	if (!profile?.email) {
-		throw new AppError(
-			401,
-			"Unable to retrieve Google account email.",
-			ERROR_CODES.INVALID_TOKEN,
-		);
+	throw new AppError(
+		400,
+		"Google ID token or access token is required.",
+		ERROR_CODES.BAD_REQUEST,
+	);
+};
+
+const googleLogin = async (payload: IGoogleLogin) => {
+	const { email, name, avatar, providerAccountId, emailVerified } =
+		await resolveGoogleProfile(payload);
+
+	// 1) If this Google account is already linked, log the user in.
+	const existingGoogleAccount = await prisma.authAccount.findUnique({
+		where: {
+			auth_accounts_provider_account_unique: {
+				provider: AuthProvider.GOOGLE,
+				providerAccountId,
+			},
+		},
+		include: { user: true },
+	});
+
+	if (existingGoogleAccount) {
+		const user = existingGoogleAccount.user;
+
+		// Keep verification/avatar in sync when we get trusted info from Google.
+		if ((!user.emailVerified && emailVerified) || (!user.avatar && avatar)) {
+			const updated = await prisma.user.update({
+				where: { id: user.id },
+				data: {
+					emailVerified: user.emailVerified
+						? user.emailVerified
+						: emailVerified,
+					avatar: user.avatar ?? avatar,
+				},
+			});
+			return buildAuthResult(updated);
+		}
+
+		return buildAuthResult(user);
 	}
 
-	const normalizedEmail = profile.email.toLowerCase().trim();
-	const displayName =
-		profile.name?.trim() || normalizedEmail.split("@")[0] || "OrbitFlow User";
-
+	// 2) Link Google to an existing email user or create a new user atomically.
 	const user = await prisma.$transaction(async (tx) => {
 		let existingUser = await tx.user.findUnique({
-			where: { email: normalizedEmail },
+			where: { email },
 		});
 
 		if (!existingUser) {
 			existingUser = await tx.user.create({
 				data: {
-					name: displayName,
-					email: normalizedEmail,
-					avatar: profile.picture ?? null,
+					name,
+					email,
+					password: null,
+					avatar,
 					role: PlatformRole.USER,
-					emailVerified: true,
+					emailVerified,
 				},
 			});
-		} else if (!existingUser.emailVerified && profile.email_verified !== false) {
+		} else if ((!existingUser.emailVerified && emailVerified) || (!existingUser.avatar && avatar)) {
 			existingUser = await tx.user.update({
 				where: { id: existingUser.id },
 				data: {
-					emailVerified: true,
-					avatar: existingUser.avatar ?? profile.picture ?? null,
+					emailVerified: existingUser.emailVerified
+						? existingUser.emailVerified
+						: emailVerified,
+					avatar: existingUser.avatar ?? avatar,
 				},
 			});
 		}
@@ -377,13 +515,13 @@ const googleLogin = async (payload: IGoogleLogin) => {
 			where: {
 				auth_accounts_provider_account_unique: {
 					provider: AuthProvider.GOOGLE,
-					providerAccountId: profile.sub,
+					providerAccountId,
 				},
 			},
 			create: {
 				userId: existingUser.id,
 				provider: AuthProvider.GOOGLE,
-				providerAccountId: profile.sub,
+				providerAccountId,
 			},
 			update: {
 				userId: existingUser.id,
@@ -393,37 +531,14 @@ const googleLogin = async (payload: IGoogleLogin) => {
 		return existingUser;
 	});
 
-	const jwtPayload: IJwtPayload = {
+	await ActivityLogServices.recordAuthActivity({
 		userId: user.id,
-		email: user.email,
-		name: user.name,
-		role: user.role,
-	};
+		action: "AUTH.GOOGLE_LOGIN",
+		description: `${user.name} signed in with Google`,
+		metadata: { email: user.email },
+	});
 
-	const [accessToken, refreshToken] = await Promise.all([
-		generateToken(
-			jwtPayload,
-			config.jwt.accessSecret,
-			config.jwt.accessExpiresIn,
-		),
-		generateToken(
-			jwtPayload,
-			config.jwt.refreshSecret,
-			config.jwt.refreshExpiresIn,
-		),
-	]);
-
-	return {
-		user: {
-			id: user.id,
-			name: user.name,
-			email: user.email,
-			avatar: user.avatar,
-			role: user.role,
-			emailVerified: user.emailVerified,
-		},
-		tokens: { accessToken, refreshToken },
-	};
+	return buildAuthResult(user);
 };
 
 const refreshToken = async (token: string) => {
@@ -637,6 +752,13 @@ const resetPassword = async (payload: IResetPassword) => {
 		"Password Reset Successful",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.PASSWORD_RESET",
+		description: `${user.name} reset their account password`,
+		metadata: { email: user.email },
+	});
+
 	return user;
 };
 
@@ -710,6 +832,15 @@ const updateMe = async (
 		},
 	});
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: updatedUser.id,
+		action: "AUTH.PROFILE_UPDATED",
+		description: `${updatedUser.name} updated their profile`,
+		metadata: {
+			updatedFields: Object.keys(data),
+		},
+	});
+
 	return updatedUser;
 };
 
@@ -770,11 +901,24 @@ const updatePassword = async (userId: string, payload: IUpdatePassword) => {
 		"Password Updated Successfully",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.PASSWORD_UPDATED",
+		description: `${user.name} updated their account password`,
+	});
+
 	return null;
 };
 
 // Logout is stateless from the server side: the client clears its auth cookies.
-const logout = async () => {
+const logout = async (userId?: string) => {
+	if (userId) {
+		await ActivityLogServices.recordAuthActivity({
+			userId,
+			action: "AUTH.LOGOUT",
+			description: "User signed out",
+		});
+	}
 	return null;
 };
 

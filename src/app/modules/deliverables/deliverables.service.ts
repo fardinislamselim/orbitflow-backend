@@ -1,11 +1,13 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { emitToOrg, emitToProject } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
 import {
+  ActivityVisibility,
   DeliverableStatus,
   type OrganizationRole,
   WorkspaceType,
@@ -162,6 +164,22 @@ const submitDeliverable = async (
 
   emitToOrg(organizationId, "deliverable:updated", deliverable);
   emitToProject(deliverable.projectId, "deliverable:updated", deliverable);
+
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    projectId: deliverable.projectId,
+    userId: user.id,
+    action: "DELIVERABLE.SUBMITTED",
+    entityType: "DELIVERABLE",
+    entityId: deliverable.id,
+    description: `Submitted deliverable "${deliverable.title}" (v1)`,
+    metadata: {
+      versionNumber: 1,
+      fileName: resolvedFile.fileName,
+    },
+    visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
   return deliverable;
 };
 
@@ -184,7 +202,7 @@ const uploadDeliverableVersion = async (
     payload.fileName,
   );
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const latest = await tx.deliverableVersion.aggregate({
       where: { deliverableId },
       _max: { versionNumber: true },
@@ -202,16 +220,34 @@ const uploadDeliverableVersion = async (
       },
     });
 
-    return tx.deliverable.update({
+    const updated = await tx.deliverable.update({
       where: { id: deliverableId },
       data: { status: DeliverableStatus.SUBMITTED },
       select: deliverableSelect,
     });
+
+    return { updated, nextVersion };
   });
 
-  emitToOrg(organizationId, "deliverable:updated", updated);
-  emitToProject(updated.projectId, "deliverable:updated", updated);
-  return updated;
+  emitToOrg(organizationId, "deliverable:updated", result.updated);
+  emitToProject(result.updated.projectId, "deliverable:updated", result.updated);
+
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    projectId: result.updated.projectId,
+    userId: user.id,
+    action: "DELIVERABLE.VERSION_UPLOADED",
+    entityType: "DELIVERABLE",
+    entityId: deliverableId,
+    description: `Uploaded v${result.nextVersion} for deliverable "${result.updated.title}"`,
+    metadata: {
+      versionNumber: result.nextVersion,
+      fileName: resolvedFile.fileName,
+    },
+    visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
+  return result.updated;
 };
 
 const getDeliverables = async (
@@ -273,7 +309,7 @@ const reviewDeliverable = async (
   deliverableId: string,
   payload: IReviewDeliverablePayload,
 ) => {
-  const reviewed = await prisma.$transaction(async (tx) => {
+  const reviewResult = await prisma.$transaction(async (tx) => {
     const deliverable = await tx.deliverable.findFirst({
       where: {
         id: deliverableId,
@@ -322,16 +358,45 @@ const reviewDeliverable = async (
         ? DeliverableStatus.APPROVED
         : DeliverableStatus.CHANGES_REQUESTED;
 
-    return tx.deliverable.update({
+    const updated = await tx.deliverable.update({
       where: { id: deliverableId },
       data: { status: nextDeliverableStatus },
       select: deliverableSelect,
     });
+
+    return { updated, targetVersion };
   });
 
-  emitToOrg(organizationId, "deliverable:reviewed", reviewed);
-  emitToProject(reviewed.projectId, "deliverable:reviewed", reviewed);
-  return reviewed;
+  emitToOrg(organizationId, "deliverable:reviewed", reviewResult.updated);
+  emitToProject(
+    reviewResult.updated.projectId,
+    "deliverable:reviewed",
+    reviewResult.updated,
+  );
+
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    projectId: reviewResult.updated.projectId,
+    userId: user.id,
+    action:
+      payload.status === "APPROVED"
+        ? "DELIVERABLE.APPROVED"
+        : "DELIVERABLE.CHANGES_REQUESTED",
+    entityType: "DELIVERABLE",
+    entityId: deliverableId,
+    description:
+      payload.status === "APPROVED"
+        ? `Approved deliverable "${reviewResult.updated.title}" (v${reviewResult.targetVersion.versionNumber})`
+        : `Requested changes on deliverable "${reviewResult.updated.title}" (v${reviewResult.targetVersion.versionNumber})`,
+    metadata: {
+      versionId: reviewResult.targetVersion.id,
+      versionNumber: reviewResult.targetVersion.versionNumber,
+      status: payload.status,
+    },
+    visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
+  return reviewResult.updated;
 };
 
 export const DeliverableServices = {

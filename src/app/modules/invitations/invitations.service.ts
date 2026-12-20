@@ -4,6 +4,7 @@ import config from "@/app/config";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import AppError from "@/app/utils/AppError";
 import { formatTimestamp } from "@/app/utils/formatTimestamp";
 import { generateToken } from "@/app/utils/jwt";
@@ -228,6 +229,21 @@ const sendInvitation = async (
     role: payload.role,
     rawToken,
     expiresAt,
+  });
+
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    userId: inviterId,
+    action: "INVITATION.SENT",
+    entityType: "INVITATION",
+    entityId: invitation.id,
+    description: `Invited ${normalizedEmail} as ${payload.role}`,
+    metadata: {
+      email: normalizedEmail,
+      role: payload.role,
+      workspaceId: payload.workspaceId ?? null,
+      invitationType,
+    },
   });
 
   return invitation;
@@ -506,6 +522,20 @@ const acceptInvitation = async (
     ),
   ]);
 
+  await ActivityLogServices.recordActivity({
+    organizationId: result.organization.id,
+    userId: result.user.id,
+    action: "INVITATION.ACCEPTED",
+    entityType: "INVITATION",
+    entityId: result.user.id,
+    description: `${result.user.name} (${result.user.email}) accepted invitation as ${result.role}`,
+    metadata: {
+      email: result.user.email,
+      role: result.role,
+      workspaceId: result.workspace?.id ?? null,
+    },
+  });
+
   return {
     accessToken,
     refreshToken,
@@ -519,6 +549,7 @@ const acceptInvitation = async (
 const resendInvitation = async (
   organizationId: string,
   invitationId: string,
+  actorId?: string,
 ) => {
   const existing = await prisma.invitation.findFirst({
     where: { id: invitationId, organizationId },
@@ -578,16 +609,30 @@ const resendInvitation = async (
     expiresAt,
   });
 
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    userId: actorId ?? null,
+    action: "INVITATION.RESENT",
+    entityType: "INVITATION",
+    entityId: updated.id,
+    description: `Resent invitation to ${existing.email}`,
+    metadata: {
+      email: existing.email,
+      role: existing.role,
+    },
+  });
+
   return updated;
 };
 
 const revokeInvitation = async (
   organizationId: string,
   invitationId: string,
+  actorId?: string,
 ) => {
   const existing = await prisma.invitation.findFirst({
     where: { id: invitationId, organizationId },
-    select: { id: true, status: true },
+    select: { id: true, email: true, role: true, status: true },
   });
 
   if (!existing) {
@@ -612,7 +657,7 @@ const revokeInvitation = async (
     );
   }
 
-  return prisma.invitation.update({
+  const revoked = await prisma.invitation.update({
     where: { id: invitationId },
     data: {
       status: InvitationStatus.REVOKED,
@@ -620,6 +665,21 @@ const revokeInvitation = async (
     },
     select: invitationSelect,
   });
+
+  await ActivityLogServices.recordActivity({
+    organizationId,
+    userId: actorId ?? null,
+    action: "INVITATION.REVOKED",
+    entityType: "INVITATION",
+    entityId: revoked.id,
+    description: `Revoked invitation for ${existing.email}`,
+    metadata: {
+      email: existing.email,
+      role: existing.role,
+    },
+  });
+
+  return revoked;
 };
 
 export const invitationsServices = {

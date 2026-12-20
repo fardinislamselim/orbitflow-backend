@@ -18,6 +18,8 @@ export const MESSAGES = {
 		EMAIL_VERIFIED: "Email address verified successfully.",
 		LOGIN_SUCCESS: "Logged in successfully.",
 		GOOGLE_LOGIN_SUCCESS: "Logged in with Google successfully.",
+		GOOGLE_ACCOUNT_ONLY:
+			"This account was created with Google. Please continue with Google.",
 		TOKEN_REFRESHED: "Access token refreshed successfully.",
 		LOGOUT_SUCCESS: "Logged out successfully.",
 		PASSWORD_RESET_SENT:

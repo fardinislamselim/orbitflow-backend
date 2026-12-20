@@ -1,6 +1,7 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { ColumnServices } from "@/app/modules/columns/column.service";
 import AppError from "@/app/utils/AppError";
 import { Prisma } from "@/generated/prisma/client";
@@ -160,7 +161,7 @@ const createProject = async (
 	const dueDate = toDate(payload.dueDate);
 	assertDateOrder(startDate, dueDate);
 
-	return prisma.$transaction(async (tx) => {
+	const created = await prisma.$transaction(async (tx) => {
 		const project = await tx.project.create({
 			data: {
 				organizationId,
@@ -186,6 +187,22 @@ const createProject = async (
 		);
 		return project;
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: created.id,
+		userId: user.id,
+		action: "PROJECT.CREATED",
+		entityType: "PROJECT",
+		entityId: created.id,
+		description: `Created project "${created.name}"`,
+		metadata: {
+			workspaceId: workspace.id,
+			status: created.status,
+		},
+	});
+
+	return created;
 };
 
 const getProjects = async (
@@ -298,6 +315,7 @@ const updateProject = async (
 	organizationId: string,
 	projectId: string,
 	payload: IUpdateProjectPayload,
+	actorId?: string,
 ) => {
 	if (!Object.keys(payload).length) {
 		throw invalidField("body", "provide at least one field to update");
@@ -309,7 +327,7 @@ const updateProject = async (
 			organizationId,
 			...(payload.isArchived === false ? {} : { deletedAt: null }),
 		},
-		select: { id: true, startDate: true, dueDate: true },
+		select: { id: true, name: true, startDate: true, dueDate: true },
 	});
 	if (!project) throw notFound();
 
@@ -321,7 +339,7 @@ const updateProject = async (
 		dueDate === undefined ? project.dueDate : dueDate,
 	);
 
-	return prisma.project.update({
+	const updated = await prisma.project.update({
 		where: { id: projectId },
 		data: {
 			...(payload.name !== undefined && { name: payload.name }),
@@ -337,16 +355,46 @@ const updateProject = async (
 		},
 		select: projectListSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: updated.id,
+		userId: actorId ?? null,
+		action: "PROJECT.UPDATED",
+		entityType: "PROJECT",
+		entityId: updated.id,
+		description: `Updated project "${updated.name}"`,
+		metadata: {
+			updatedFields: Object.keys(payload),
+			status: updated.status,
+		},
+	});
+
+	return updated;
 };
 
 // soft archive, tasks and history stay in place
-const archiveProject = async (organizationId: string, projectId: string) => {
+const archiveProject = async (
+	organizationId: string,
+	projectId: string,
+	actorId?: string,
+) => {
 	const archivedAt = new Date();
 	const archived = await prisma.project.updateMany({
 		where: { id: projectId, organizationId, deletedAt: null },
 		data: { deletedAt: archivedAt },
 	});
 	if (archived.count === 0) throw notFound();
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId,
+		userId: actorId ?? null,
+		action: "PROJECT.ARCHIVED",
+		entityType: "PROJECT",
+		entityId: projectId,
+		description: "Archived project",
+	});
 
 	return { id: projectId, archivedAt };
 };
@@ -370,6 +418,7 @@ const addProjectMember = async (
 	organizationId: string,
 	projectId: string,
 	payload: IAddProjectMemberPayload,
+	actorId?: string,
 ) => {
 	const [project, orgMember] = await Promise.all([
 		findActiveProject(organizationId, projectId),
@@ -383,10 +432,26 @@ const addProjectMember = async (
 	assertRoleFits(orgMember.role, payload.role);
 
 	// a second add for the same user hits the unique index and comes back as 409
-	return prisma.projectMember.create({
+	const createdMember = await prisma.projectMember.create({
 		data: { projectId, userId: payload.userId, role: payload.role },
 		select: projectMemberSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId,
+		userId: actorId ?? null,
+		action: "PROJECT.MEMBER_ADDED",
+		entityType: "PROJECT_MEMBER",
+		entityId: createdMember.id,
+		description: `Added ${createdMember.user.name} to project as ${payload.role}`,
+		metadata: {
+			memberUserId: payload.userId,
+			role: payload.role,
+		},
+	});
+
+	return createdMember;
 };
 
 const updateProjectMember = async (
@@ -394,6 +459,7 @@ const updateProjectMember = async (
 	projectId: string,
 	memberId: string,
 	payload: IUpdateProjectMemberPayload,
+	actorId?: string,
 ) => {
 	const member = await prisma.projectMember.findFirst({
 		where: {
@@ -418,17 +484,34 @@ const updateProjectMember = async (
 
 	assertRoleFits(orgMember.role, payload.role);
 
-	return prisma.projectMember.update({
+	const updatedMember = await prisma.projectMember.update({
 		where: { id: memberId },
 		data: { role: payload.role },
 		select: projectMemberSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId,
+		userId: actorId ?? null,
+		action: "PROJECT.MEMBER_ROLE_UPDATED",
+		entityType: "PROJECT_MEMBER",
+		entityId: updatedMember.id,
+		description: `Updated ${updatedMember.user.name}'s project role to ${payload.role}`,
+		metadata: {
+			memberUserId: updatedMember.user.id,
+			role: payload.role,
+		},
+	});
+
+	return updatedMember;
 };
 
 const removeProjectMember = async (
 	organizationId: string,
 	projectId: string,
 	memberId: string,
+	actorId?: string,
 ) => {
 	const removed = await prisma.projectMember.deleteMany({
 		where: {
@@ -438,6 +521,16 @@ const removeProjectMember = async (
 		},
 	});
 	if (removed.count === 0) throw notFound();
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId,
+		userId: actorId ?? null,
+		action: "PROJECT.MEMBER_REMOVED",
+		entityType: "PROJECT_MEMBER",
+		entityId: memberId,
+		description: "Removed member from project",
+	});
 
 	return { id: memberId };
 };
@@ -542,13 +635,14 @@ const addTaskDependency = async (
 	organizationId: string,
 	taskId: string,
 	payload: IAddTaskDependencyPayload,
+	actorId?: string,
 ) => {
 	if (taskId === payload.dependsOnTaskId) {
 		throw invalidField("dependsOnTaskId", "a task cannot depend on itself");
 	}
 
 	// serializable so two requests can't each add half of a loop at the same time
-	return prisma.$transaction(
+	const result = await prisma.$transaction(
 		async (tx) => {
 			const tasks = await tx.task.findMany({
 				where: {
@@ -580,7 +674,7 @@ const addTaskDependency = async (
 				);
 			}
 
-			return tx.taskDependency.create({
+			const dependency = await tx.taskDependency.create({
 				data: {
 					taskId,
 					dependsOnTaskId: payload.dependsOnTaskId,
@@ -588,19 +682,56 @@ const addTaskDependency = async (
 				},
 				select: dependencySelect,
 			});
+
+			return { dependency, projectId: task.projectId };
 		},
 		{ isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
 	);
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: result.projectId,
+		userId: actorId ?? null,
+		action: "TASK.DEPENDENCY_ADDED",
+		entityType: "TASK_DEPENDENCY",
+		entityId: result.dependency.id,
+		description: "Added task dependency",
+		metadata: {
+			taskId,
+			dependsOnTaskId: payload.dependsOnTaskId,
+			dependencyType: payload.dependencyType,
+		},
+	});
+
+	return result.dependency;
 };
 
 const removeTaskDependency = async (
 	organizationId: string,
 	dependencyId: string,
+	actorId?: string,
 ) => {
+	const existing = await prisma.taskDependency.findFirst({
+		where: { id: dependencyId, task: { organizationId } },
+		select: { id: true, taskId: true, task: { select: { projectId: true } } },
+	});
+	if (!existing) throw notFound();
+
 	const removed = await prisma.taskDependency.deleteMany({
 		where: { id: dependencyId, task: { organizationId } },
 	});
 	if (removed.count === 0) throw notFound();
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: existing.task.projectId,
+		userId: actorId ?? null,
+		action: "TASK.DEPENDENCY_REMOVED",
+		entityType: "TASK_DEPENDENCY",
+		entityId: dependencyId,
+		description: "Removed task dependency",
+		metadata: { taskId: existing.taskId },
+	});
 
 	return { id: dependencyId };
 };
