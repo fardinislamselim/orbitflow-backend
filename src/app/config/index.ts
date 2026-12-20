@@ -17,6 +17,8 @@ interface Config {
   redisTls: boolean;
 
   clientUrl: string;
+  frontendUrl: string;
+  googleClientId: string;
   oAuthClientId: string;
 
   jwt: {
@@ -55,6 +57,11 @@ const config: Config = {
   redisTls: process.env.REDIS_TLS?.toLowerCase() === "true",
 
   clientUrl: process.env.CLIENT_URL || "http://localhost:3000",
+  frontendUrl:
+    process.env.FRONTEND_URL ||
+    process.env.CLIENT_URL ||
+    "http://localhost:3000",
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
   oAuthClientId: process.env.GOOGLE_CLIENT_ID || "",
 
   jwt: {
