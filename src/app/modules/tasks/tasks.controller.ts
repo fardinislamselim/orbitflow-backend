@@ -72,11 +72,12 @@ const getTaskById = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updateTask = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await TaskServices.updateTask(
 		organizationId,
 		req.params.taskId as string,
 		UpdateTaskBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -103,11 +104,12 @@ const deleteTask = catchAsync(async (req: Request, res: Response) => {
 });
 
 const moveTask = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await TaskServices.moveTask(
 		organizationId,
 		req.params.taskId as string,
 		MoveTaskBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {

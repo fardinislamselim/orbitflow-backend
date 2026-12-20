@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { AdminRoutes } from "../modules/admin/admin.route";
+import { AnalyticsRoutes } from "../modules/analytics/analytics.route";
 import { AttachmentRoutes } from "../modules/attachments/attachments.route";
 import { AuthRoutes } from "../modules/auth/auth.route";
 import { ColumnRoutes } from "../modules/columns/column.route";
@@ -76,6 +77,10 @@ const moduleRoutes: IModuleRoute[] = [
   {
     path: "/admin",
     route: AdminRoutes,
+  },
+  {
+    path: "/analytics",
+    route: AnalyticsRoutes,
   },
   {
     path: "/",

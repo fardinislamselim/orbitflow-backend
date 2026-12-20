@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { emitToOrg, emitToProject } from "@/app/socket";
+import { NotificationServices } from "../notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -223,6 +224,20 @@ const createTask = async (
 
   emitToProject(created.projectId, "task:created", created);
   emitToOrg(organizationId, "task:created", created);
+
+  if (created.assigneeId) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [created.assigneeId],
+      actorId: user.id,
+      type: "TASK_ASSIGNED",
+      title: "New task assigned",
+      message: `You were assigned to "${created.title}".`,
+      entityType: "TASK",
+      entityId: created.id,
+    });
+  }
+
   return created;
 };
 
@@ -297,6 +312,7 @@ const updateTask = async (
   organizationId: string,
   taskId: string,
   payload: IUpdateTaskPayload,
+  actorId?: string,
 ) => {
   if (!Object.keys(payload).length) {
     throw invalidField("body", "provide at least one field to update");
@@ -304,7 +320,13 @@ const updateTask = async (
 
   const existing = await prisma.task.findFirst({
     where: { id: taskId, organizationId, deletedAt: null },
-    select: { id: true, status: true, startDate: true, dueDate: true },
+    select: {
+      id: true,
+      status: true,
+      assigneeId: true,
+      startDate: true,
+      dueDate: true,
+    },
   });
   if (!existing) throw notFound();
 
@@ -376,6 +398,23 @@ const updateTask = async (
 
   emitToProject(updated.projectId, "task:updated", updated);
   emitToOrg(organizationId, "task:updated", updated);
+
+  if (
+    payload.assigneeId &&
+    payload.assigneeId !== existing.assigneeId
+  ) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [payload.assigneeId],
+      actorId,
+      type: "TASK_ASSIGNED",
+      title: "Task assigned to you",
+      message: `You were assigned to "${updated.title}".`,
+      entityType: "TASK",
+      entityId: updated.id,
+    });
+  }
+
   return updated;
 };
 
@@ -404,7 +443,9 @@ const moveTask = async (
   organizationId: string,
   taskId: string,
   payload: IMoveTaskPayload,
+  actorId?: string,
 ) => {
+  let previousStatus: TaskStatus | undefined;
   const moved = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, organizationId, deletedAt: null },
@@ -417,6 +458,7 @@ const moveTask = async (
       },
     });
     if (!task) throw notFound();
+    previousStatus = task.status;
     if (payload.version !== undefined && task.version !== payload.version) {
       throw new AppError(
         httpStatus.CONFLICT,
@@ -512,6 +554,19 @@ const moveTask = async (
   if (moved) {
     emitToProject(moved.projectId, "task:moved", moved);
     emitToOrg(organizationId, "task:moved", moved);
+
+    if (previousStatus !== undefined && previousStatus !== moved.status) {
+      await NotificationServices.createAndEmitNotifications({
+        organizationId,
+        recipientIds: [moved.assigneeId, moved.createdBy],
+        actorId,
+        type: "TASK_MOVED",
+        title: "Task status updated",
+        message: `"${moved.title}" moved to ${moved.status.replace(/_/g, " ")}.`,
+        entityType: "TASK",
+        entityId: moved.id,
+      });
+    }
   }
   return moved;
 };

@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { emitToOrg, emitToProject } from "@/app/socket";
+import { NotificationServices } from "../notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
@@ -119,6 +120,44 @@ const buildVisibilityScope = (
   return { project: { deletedAt: null } };
 };
 
+const getDeliverableRecipientIds = async (
+  organizationId: string,
+  projectId: string,
+): Promise<string[]> => {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, organizationId, deletedAt: null },
+    select: {
+      workspace: { select: { type: true } },
+      members: { select: { userId: true, role: true } },
+    },
+  });
+  if (!project) return [];
+
+  const isClientWorkspace = project.workspace.type === WorkspaceType.CLIENT;
+  const projectRecipients = project.members
+    .filter((m) => {
+      const isClientMember =
+        m.role === "CLIENT_APPROVER" || m.role === "CLIENT_VIEWER";
+      if (!isClientWorkspace && isClientMember) return false;
+      return (
+        m.role === "PROJECT_MANAGER" ||
+        (isClientWorkspace && m.role === "CLIENT_APPROVER")
+      );
+    })
+    .map((m) => m.userId);
+
+  const orgManagers = await prisma.organizationMember.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: { in: ["ORG_ADMIN", "PROJECT_MANAGER"] },
+    },
+    select: { userId: true },
+  });
+
+  return [...projectRecipients, ...orgManagers.map((m) => m.userId)];
+};
+
 const submitDeliverable = async (
   user: IDeliverableUser,
   organizationId: string,
@@ -162,6 +201,22 @@ const submitDeliverable = async (
 
   emitToOrg(organizationId, "deliverable:updated", deliverable);
   emitToProject(deliverable.projectId, "deliverable:updated", deliverable);
+
+  const recipientIds = await getDeliverableRecipientIds(
+    organizationId,
+    deliverable.projectId,
+  );
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds,
+    actorId: user.id,
+    type: "DELIVERABLE_SUBMITTED",
+    title: "Deliverable submitted",
+    message: `"${deliverable.title}" (v1) was submitted for review.`,
+    entityType: "DELIVERABLE",
+    entityId: deliverable.id,
+  });
+
   return deliverable;
 };
 
@@ -211,6 +266,22 @@ const uploadDeliverableVersion = async (
 
   emitToOrg(organizationId, "deliverable:updated", updated);
   emitToProject(updated.projectId, "deliverable:updated", updated);
+
+  const recipientIds = await getDeliverableRecipientIds(
+    organizationId,
+    updated.projectId,
+  );
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds,
+    actorId: user.id,
+    type: "DELIVERABLE_SUBMITTED",
+    title: "New deliverable version uploaded",
+    message: `A new version of "${updated.title}" was submitted for review.`,
+    entityType: "DELIVERABLE",
+    entityId: updated.id,
+  });
+
   return updated;
 };
 
@@ -331,6 +402,25 @@ const reviewDeliverable = async (
 
   emitToOrg(organizationId, "deliverable:reviewed", reviewed);
   emitToProject(reviewed.projectId, "deliverable:reviewed", reviewed);
+
+  const isApproved = payload.status === "APPROVED";
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds: [reviewed.createdBy],
+    actorId: user.id,
+    type: isApproved
+      ? "DELIVERABLE_APPROVED"
+      : "DELIVERABLE_CHANGES_REQUESTED",
+    title: isApproved
+      ? "Deliverable approved"
+      : "Changes requested on deliverable",
+    message: isApproved
+      ? `"${reviewed.title}" was approved.`
+      : `"${reviewed.title}" requires changes.`,
+    entityType: "DELIVERABLE",
+    entityId: reviewed.id,
+  });
+
   return reviewed;
 };
 
