@@ -6,6 +6,7 @@ import prisma from "./app/lib/prisma";
 import redis from "./app/lib/redis";
 import { initSocket } from "./app/socket";
 import { printStartupBanner } from "./app/utils/printStartupBanner";
+import { closeWorkers, initWorkers } from "./app/workers";
 
 // Attach Socket.IO to the shared HTTP server before listening
 const server = http.createServer(app);
@@ -19,6 +20,8 @@ const bootstrap = async (): Promise<void> => {
 		logger.info("PostgreSQL connected via Prisma");
 
 		const redisStatus = redis.status;
+
+		await initWorkers();
 
 		server.listen(config.port, () => {
 			printStartupBanner({
@@ -41,6 +44,8 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
 
 	server.close(async () => {
 		try {
+			await closeWorkers();
+			logger.info("BullMQ workers closed");
 			await prisma.$disconnect();
 			logger.info("Prisma disconnected");
 			await redis.quit();

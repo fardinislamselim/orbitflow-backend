@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { emitToOrg, emitToProject } from "@/app/socket";
+import { NotificationServices } from "../notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -134,6 +135,44 @@ const createComment = async (
   if (created.projectId) {
     emitToProject(created.projectId, "comment:created", created);
   }
+
+  // Extract @mentions and notify matched active org members (never notify CLIENT users for INTERNAL comments)
+  if (payload.content.includes("@")) {
+    const members = await prisma.organizationMember.findMany({
+      where: { organizationId, status: "ACTIVE" },
+      select: {
+        userId: true,
+        role: true,
+        user: { select: { name: true } },
+      },
+    });
+    const lowerContent = payload.content.toLowerCase();
+    const mentionedIds = members
+      .filter((m) => {
+        if (
+          created.visibility === CommentVisibility.INTERNAL &&
+          CLIENT_ORG_ROLES.includes(m.role)
+        ) {
+          return false;
+        }
+        return lowerContent.includes(`@${m.user.name.toLowerCase()}`);
+      })
+      .map((m) => m.userId);
+
+    if (mentionedIds.length > 0) {
+      await NotificationServices.createAndEmitNotifications({
+        organizationId,
+        recipientIds: mentionedIds,
+        actorId: user.id,
+        type: "COMMENT_MENTION",
+        title: "You were mentioned in a comment",
+        message: `${created.author.name} mentioned you in a comment.`,
+        entityType: "COMMENT",
+        entityId: created.id,
+      });
+    }
+  }
+
   return created;
 };
 

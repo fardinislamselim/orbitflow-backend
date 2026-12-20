@@ -3,6 +3,8 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { emitToOrg, emitToProject } from "@/app/socket";
+import { NotificationServices } from "../notifications/notifications.service";
+import { triggerAutomations } from "../automations/automations.engine";
 import AppError from "@/app/utils/AppError";
 import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
@@ -121,6 +123,44 @@ const buildVisibilityScope = (
   return { project: { deletedAt: null } };
 };
 
+const getDeliverableRecipientIds = async (
+  organizationId: string,
+  projectId: string,
+): Promise<string[]> => {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, organizationId, deletedAt: null },
+    select: {
+      workspace: { select: { type: true } },
+      members: { select: { userId: true, role: true } },
+    },
+  });
+  if (!project) return [];
+
+  const isClientWorkspace = project.workspace.type === WorkspaceType.CLIENT;
+  const projectRecipients = project.members
+    .filter((m) => {
+      const isClientMember =
+        m.role === "CLIENT_APPROVER" || m.role === "CLIENT_VIEWER";
+      if (!isClientWorkspace && isClientMember) return false;
+      return (
+        m.role === "PROJECT_MANAGER" ||
+        (isClientWorkspace && m.role === "CLIENT_APPROVER")
+      );
+    })
+    .map((m) => m.userId);
+
+  const orgManagers = await prisma.organizationMember.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: { in: ["ORG_ADMIN", "PROJECT_MANAGER"] },
+    },
+    select: { userId: true },
+  });
+
+  return [...projectRecipients, ...orgManagers.map((m) => m.userId)];
+};
+
 const submitDeliverable = async (
   user: IDeliverableUser,
   organizationId: string,
@@ -178,6 +218,33 @@ const submitDeliverable = async (
       fileName: resolvedFile.fileName,
     },
     visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
+  const recipientIds = await getDeliverableRecipientIds(
+    organizationId,
+    deliverable.projectId,
+  );
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds,
+    actorId: user.id,
+    type: "DELIVERABLE_SUBMITTED",
+    title: "Deliverable submitted",
+    message: `"${deliverable.title}" (v1) was submitted for review.`,
+    entityType: "DELIVERABLE",
+    entityId: deliverable.id,
+  });
+
+  void triggerAutomations({
+    organizationId,
+    projectId: deliverable.projectId,
+    triggerEvent: "DELIVERABLE_SUBMITTED",
+    entityType: "DELIVERABLE",
+    entityId: deliverable.id,
+    actorId: user.id,
+    entityData: {
+      status: deliverable.status,
+    },
   });
 
   return deliverable;
@@ -245,6 +312,21 @@ const uploadDeliverableVersion = async (
       fileName: resolvedFile.fileName,
     },
     visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
+  const recipientIds = await getDeliverableRecipientIds(
+    organizationId,
+    result.updated.projectId,
+  );
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds,
+    actorId: user.id,
+    type: "DELIVERABLE_SUBMITTED",
+    title: "New deliverable version uploaded",
+    message: `A new version of "${result.updated.title}" was submitted for review.`,
+    entityType: "DELIVERABLE",
+    entityId: result.updated.id,
   });
 
   return result.updated;
@@ -394,6 +476,37 @@ const reviewDeliverable = async (
       status: payload.status,
     },
     visibility: ActivityVisibility.CLIENT_VISIBLE,
+  });
+
+  const isApproved = payload.status === "APPROVED";
+  await NotificationServices.createAndEmitNotifications({
+    organizationId,
+    recipientIds: [reviewResult.updated.createdBy],
+    actorId: user.id,
+    type: isApproved
+      ? "DELIVERABLE_APPROVED"
+      : "DELIVERABLE_CHANGES_REQUESTED",
+    title: isApproved
+      ? "Deliverable approved"
+      : "Changes requested on deliverable",
+    message: isApproved
+      ? `"${reviewResult.updated.title}" was approved.`
+      : `"${reviewResult.updated.title}" requires changes.`,
+    entityType: "DELIVERABLE",
+    entityId: reviewResult.updated.id,
+  });
+
+  void triggerAutomations({
+    organizationId,
+    projectId: reviewResult.updated.projectId,
+    triggerEvent: "DELIVERABLE_DECIDED",
+    entityType: "DELIVERABLE",
+    entityId: reviewResult.updated.id,
+    actorId: user.id,
+    entityData: {
+      status: reviewResult.updated.status,
+      decision: payload.status,
+    },
   });
 
   return reviewResult.updated;

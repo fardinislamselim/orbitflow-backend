@@ -3,6 +3,8 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { emitToOrg, emitToProject } from "@/app/socket";
+import { NotificationServices } from "../notifications/notifications.service";
+import { triggerAutomations } from "../automations/automations.engine";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -53,6 +55,7 @@ const taskListSelect = {
   dueDate: true,
   completedAt: true,
   position: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
   assignee: { select: userSummarySelect },
@@ -239,6 +242,33 @@ const createTask = async (
     },
   });
 
+  if (created.assigneeId) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [created.assigneeId],
+      actorId: user.id,
+      type: "TASK_ASSIGNED",
+      title: "New task assigned",
+      message: `You were assigned to "${created.title}".`,
+      entityType: "TASK",
+      entityId: created.id,
+    });
+  }
+
+  void triggerAutomations({
+    organizationId,
+    projectId: created.projectId,
+    triggerEvent: "TASK_CREATED",
+    entityType: "TASK",
+    entityId: created.id,
+    actorId: user.id,
+    entityData: {
+      status: created.status,
+      priority: created.priority,
+      assigneeId: created.assigneeId,
+    },
+  });
+
   return created;
 };
 
@@ -325,6 +355,7 @@ const updateTask = async (
       id: true,
       projectId: true,
       status: true,
+      assigneeId: true,
       startDate: true,
       dueDate: true,
     },
@@ -347,23 +378,54 @@ const updateTask = async (
     completedAt = payload.status === TaskStatus.DONE ? new Date() : null;
   }
 
-  const updated = await prisma.task.update({
-    where: { id: taskId },
-    data: {
-      ...(payload.title !== undefined && { title: payload.title }),
-      ...(payload.description !== undefined && {
-        description: payload.description,
-      }),
-      ...(payload.status !== undefined && { status: payload.status }),
-      ...(payload.priority !== undefined && { priority: payload.priority }),
-      ...(payload.assigneeId !== undefined && {
-        assigneeId: payload.assigneeId,
-      }),
-      ...(startDate !== undefined && { startDate }),
-      ...(dueDate !== undefined && { dueDate }),
-      ...(completedAt !== undefined && { completedAt }),
-    },
-    select: taskListSelect,
+  const updateData: Prisma.TaskUpdateManyMutationInput = {
+    ...(payload.title !== undefined && { title: payload.title }),
+    ...(payload.description !== undefined && {
+      description: payload.description,
+    }),
+    ...(payload.status !== undefined && { status: payload.status }),
+    ...(payload.priority !== undefined && { priority: payload.priority }),
+    ...(payload.assigneeId !== undefined && {
+      assigneeId: payload.assigneeId,
+    }),
+    ...(startDate !== undefined && { startDate }),
+    ...(dueDate !== undefined && { dueDate }),
+    ...(completedAt !== undefined && { completedAt }),
+    version: { increment: 1 },
+  };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.task.updateMany({
+      where: {
+        id: taskId,
+        organizationId,
+        deletedAt: null,
+        ...(payload.version !== undefined && { version: payload.version }),
+      },
+      data: updateData,
+    });
+
+    if (result.count === 0) {
+      const stillExists = await tx.task.findFirst({
+        where: { id: taskId, organizationId, deletedAt: null },
+        select: { id: true },
+      });
+      if (stillExists) {
+        throw new AppError(
+          httpStatus.CONFLICT,
+          "This task was modified by another teammate. Please refresh and try again.",
+          ERROR_CODES.VERSION_CONFLICT,
+        );
+      }
+      throw notFound();
+    }
+
+    const row = await tx.task.findUnique({
+      where: { id: taskId },
+      select: taskListSelect,
+    });
+    if (!row) throw notFound();
+    return row;
   });
 
   emitToProject(updated.projectId, "task:updated", updated);
@@ -382,6 +444,36 @@ const updateTask = async (
       status: updated.status,
     },
   });
+
+  if (
+    payload.assigneeId &&
+    payload.assigneeId !== existing.assigneeId
+  ) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [payload.assigneeId],
+      actorId,
+      type: "TASK_ASSIGNED",
+      title: "Task assigned to you",
+      message: `You were assigned to "${updated.title}".`,
+      entityType: "TASK",
+      entityId: updated.id,
+    });
+
+    void triggerAutomations({
+      organizationId,
+      projectId: updated.projectId,
+      triggerEvent: "TASK_ASSIGNED",
+      entityType: "TASK",
+      entityId: updated.id,
+      actorId,
+      entityData: {
+        status: updated.status,
+        priority: updated.priority,
+        assigneeId: updated.assigneeId,
+      },
+    });
+  }
 
   return updated;
 };
@@ -428,12 +520,27 @@ const moveTask = async (
   payload: IMoveTaskPayload,
   actorId?: string,
 ) => {
+  let previousStatus: TaskStatus | undefined;
   const moved = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, organizationId, deletedAt: null },
-      select: { id: true, projectId: true, status: true, position: true },
+      select: {
+        id: true,
+        projectId: true,
+        status: true,
+        position: true,
+        version: true,
+      },
     });
     if (!task) throw notFound();
+    previousStatus = task.status;
+    if (payload.version !== undefined && task.version !== payload.version) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        "This task was modified by another teammate. Please refresh and try again.",
+        ERROR_CODES.VERSION_CONFLICT,
+      );
+    }
 
     const targetSiblings = await tx.task.findMany({
       where: {
@@ -478,20 +585,39 @@ const moveTask = async (
     }
 
     await Promise.all(
-      orderedTargetIds.map((id, idx) =>
-        tx.task.update({
+      orderedTargetIds.map(async (id, idx) => {
+        if (id === taskId) {
+          const res = await tx.task.updateMany({
+            where: {
+              id: taskId,
+              organizationId,
+              deletedAt: null,
+              ...(payload.version !== undefined && {
+                version: payload.version,
+              }),
+            },
+            data: {
+              status: payload.status,
+              position: idx,
+              completedAt:
+                payload.status === TaskStatus.DONE ? new Date() : null,
+              version: { increment: 1 },
+            },
+          });
+          if (res.count === 0) {
+            throw new AppError(
+              httpStatus.CONFLICT,
+              "This task was modified by another teammate. Please refresh and try again.",
+              ERROR_CODES.VERSION_CONFLICT,
+            );
+          }
+          return;
+        }
+        await tx.task.update({
           where: { id },
-          data:
-            id === taskId
-              ? {
-                  status: payload.status,
-                  position: idx,
-                  completedAt:
-                    payload.status === TaskStatus.DONE ? new Date() : null,
-                }
-              : { position: idx },
-        }),
-      ),
+          data: { position: idx },
+        });
+      }),
     );
 
     const updatedTask = await tx.task.findUnique({
@@ -520,6 +646,33 @@ const moveTask = async (
         position: payload.position,
       },
     });
+
+    if (moved.fromStatus !== moved.updatedTask.status) {
+      await NotificationServices.createAndEmitNotifications({
+        organizationId,
+        recipientIds: [moved.updatedTask.assigneeId, moved.updatedTask.createdBy],
+        actorId,
+        type: "TASK_MOVED",
+        title: "Task status updated",
+        message: `"${moved.updatedTask.title}" moved to ${moved.updatedTask.status.replace(/_/g, " ")}.`,
+        entityType: "TASK",
+        entityId: moved.updatedTask.id,
+      });
+
+      void triggerAutomations({
+        organizationId,
+        projectId: moved.updatedTask.projectId,
+        triggerEvent: "TASK_MOVED",
+        entityType: "TASK",
+        entityId: moved.updatedTask.id,
+        actorId,
+        entityData: {
+          status: moved.updatedTask.status,
+          priority: moved.updatedTask.priority,
+          assigneeId: moved.updatedTask.assigneeId,
+        },
+      });
+    }
   }
 
   return moved.updatedTask;
