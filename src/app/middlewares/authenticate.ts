@@ -18,9 +18,10 @@ declare global {
 
 const authenticate: RequestHandler = catchAsync(async (req, _res, next) => {
 	const authorization = req.headers.authorization;
-	const token = authorization?.startsWith("Bearer ")
+	const bearerToken = authorization?.startsWith("Bearer ")
 		? authorization.slice("Bearer ".length)
 		: undefined;
+	const token = bearerToken ?? req.cookies?.accessToken;
 
 	if (!token) {
 		throw new AppError(

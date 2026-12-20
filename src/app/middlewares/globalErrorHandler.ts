@@ -59,10 +59,9 @@ const handlePrismaKnownError = (err: Prisma.PrismaClientKnownRequestError) => {
 			};
 		default:
 			return {
-				statusCode: status.BAD_REQUEST,
-				code: ERROR_CODES.BAD_REQUEST,
-				message: "Database request error.",
-				details: [{ issue: err.message }],
+				statusCode: status.INTERNAL_SERVER_ERROR,
+				code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+				message: MESSAGES.COMMON.SERVER_ERROR,
 			};
 	}
 };

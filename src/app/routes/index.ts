@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { AuthRoutes } from "../module/auth/auth.route";
 import { OrganizationsRoutes } from "../module/organizations/organizations.route";
 import { WorkspacesRoutes } from "../module/workspaces/workspaces.route";
 import { HealthRoutes } from "./health.route";
@@ -12,6 +13,10 @@ const router = Router();
 
 const moduleRoutes: IModuleRoute[] = [
 	{
+		path: "/auth",
+		route: AuthRoutes,
+	},
+	{
 		path: "/health",
 		route: HealthRoutes,
 	},
@@ -24,7 +29,6 @@ const moduleRoutes: IModuleRoute[] = [
 		route: WorkspacesRoutes,
 	},
 	// Future module routes:
-	// { path: '/auth', route: AuthRoutes },
 	// { path: '/orgs', route: OrgRoutes },
 	// { path: '/workspaces', route: WorkspaceRoutes },
 	// { path: '/projects', route: ProjectRoutes },
