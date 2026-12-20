@@ -3,6 +3,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { emitToOrg, emitToProject } from "@/app/socket";
 import { NotificationServices } from "../notifications/notifications.service";
+import { triggerAutomations } from "../automations/automations.engine";
 import AppError from "@/app/utils/AppError";
 import { uploadCloudinary } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
@@ -217,6 +218,18 @@ const submitDeliverable = async (
     entityId: deliverable.id,
   });
 
+  void triggerAutomations({
+    organizationId,
+    projectId: deliverable.projectId,
+    triggerEvent: "DELIVERABLE_SUBMITTED",
+    entityType: "DELIVERABLE",
+    entityId: deliverable.id,
+    actorId: user.id,
+    entityData: {
+      status: deliverable.status,
+    },
+  });
+
   return deliverable;
 };
 
@@ -419,6 +432,19 @@ const reviewDeliverable = async (
       : `"${reviewed.title}" requires changes.`,
     entityType: "DELIVERABLE",
     entityId: reviewed.id,
+  });
+
+  void triggerAutomations({
+    organizationId,
+    projectId: reviewed.projectId,
+    triggerEvent: "DELIVERABLE_DECIDED",
+    entityType: "DELIVERABLE",
+    entityId: reviewed.id,
+    actorId: user.id,
+    entityData: {
+      status: reviewed.status,
+      decision: payload.status,
+    },
   });
 
   return reviewed;

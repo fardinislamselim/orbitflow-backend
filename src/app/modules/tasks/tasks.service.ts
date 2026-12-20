@@ -3,6 +3,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { emitToOrg, emitToProject } from "@/app/socket";
 import { NotificationServices } from "../notifications/notifications.service";
+import { triggerAutomations } from "../automations/automations.engine";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -238,6 +239,20 @@ const createTask = async (
     });
   }
 
+  void triggerAutomations({
+    organizationId,
+    projectId: created.projectId,
+    triggerEvent: "TASK_CREATED",
+    entityType: "TASK",
+    entityId: created.id,
+    actorId: user.id,
+    entityData: {
+      status: created.status,
+      priority: created.priority,
+      assigneeId: created.assigneeId,
+    },
+  });
+
   return created;
 };
 
@@ -413,6 +428,20 @@ const updateTask = async (
       entityType: "TASK",
       entityId: updated.id,
     });
+
+    void triggerAutomations({
+      organizationId,
+      projectId: updated.projectId,
+      triggerEvent: "TASK_ASSIGNED",
+      entityType: "TASK",
+      entityId: updated.id,
+      actorId,
+      entityData: {
+        status: updated.status,
+        priority: updated.priority,
+        assigneeId: updated.assigneeId,
+      },
+    });
   }
 
   return updated;
@@ -565,6 +594,20 @@ const moveTask = async (
         message: `"${moved.title}" moved to ${moved.status.replace(/_/g, " ")}.`,
         entityType: "TASK",
         entityId: moved.id,
+      });
+
+      void triggerAutomations({
+        organizationId,
+        projectId: moved.projectId,
+        triggerEvent: "TASK_MOVED",
+        entityType: "TASK",
+        entityId: moved.id,
+        actorId,
+        entityData: {
+          status: moved.status,
+          priority: moved.priority,
+          assigneeId: moved.assigneeId,
+        },
       });
     }
   }
