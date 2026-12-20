@@ -61,7 +61,8 @@ export interface IUpdatePassword {
 }
 
 export interface IGoogleLoginPayload {
-	idToken: string;
+  idToken?: string;
+  accessToken?: string;
 }
 
 export interface IUpdateMe {

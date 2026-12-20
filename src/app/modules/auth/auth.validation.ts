@@ -109,11 +109,23 @@ export const updateMeSchema = z.object({
   }),
 });
 
-export const googleLoginSchema = z.object({
-  body: z.object({
-    idToken: z.string("Google ID token is required").min(1, "Google ID token is required"),
-  }),
-});
+export const googleLoginSchema = z
+  .object({
+    body: z.object({
+      idToken: z
+        .string("Google ID token must be a string")
+        .min(1, "Google ID token cannot be empty")
+        .optional(),
+      accessToken: z
+        .string("Google access token must be a string")
+        .min(1, "Google access token cannot be empty")
+        .optional(),
+    }),
+  })
+  .refine(({ body }) => Boolean(body.idToken || body.accessToken), {
+    message: "Google ID token or access token is required",
+    path: ["body", "idToken"],
+  });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
