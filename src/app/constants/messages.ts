@@ -13,8 +13,7 @@ export const MESSAGES = {
 		RATE_LIMITED: "Too many requests. Please try again later.",
 	},
 	AUTH: {
-		REGISTER_SUCCESS:
-			"Registration successful. Please verify your email address.",
+		REGISTER_SUCCESS: "Registration successful.",
 		EMAIL_VERIFIED: "Email address verified successfully.",
 		LOGIN_SUCCESS: "Logged in successfully.",
 		GOOGLE_LOGIN_SUCCESS: "Logged in with Google successfully.",
