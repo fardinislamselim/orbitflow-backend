@@ -34,6 +34,8 @@ tags:
     description: File attachments stored on Cloudinary
   - name: Deliverables
     description: Versioned client deliverables and approval/version-lock workflow
+  - name: Activity Logs
+    description: Organization and project scoped audit and activity logs
 
 components:
   securitySchemes:
@@ -651,6 +653,70 @@ components:
           type: string
           maxLength: 5000
           example: Looks great, approved for launch.
+
+    ActivityLogItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+          example: PROJECT.CREATED
+        entityType:
+          type: string
+          example: PROJECT
+        entityId:
+          type: string
+          format: uuid
+        description:
+          type: string
+          nullable: true
+          example: Created project "Website Redesign"
+        metadata:
+          type: object
+          additionalProperties: true
+        visibility:
+          type: string
+          enum: [INTERNAL, CLIENT_VISIBLE]
+        createdAt:
+          type: string
+          format: date-time
+        user:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            avatar:
+              type: string
+              nullable: true
+        project:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
 
   responses:
     BadRequest:
@@ -2654,3 +2720,179 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /activity-logs:
+    get:
+      tags: [Activity Logs]
+      summary: List activity and audit logs scoped by organization and optional project
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Optional project UUID to scope logs to a single project
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+          description: Filter by entity type (e.g. AUTH, INVITATION, PROJECT, TASK, SUBTASK, DELIVERABLE)
+        - name: action
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Filter by exact action key (e.g. PROJECT.CREATED, TASK.MOVED)
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by actor user UUID
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, CLIENT_VISIBLE]
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Case-insensitive search across action, entityType, and description
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Activity logs fetched successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ActivityLogItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /activity-logs/projects/{projectId}:
+    get:
+      tags: [Activity Logs]
+      summary: List activity and audit logs for a specific project
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: action
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, CLIENT_VISIBLE]
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Project activity logs fetched successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ActivityLogItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
