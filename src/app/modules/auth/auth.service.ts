@@ -2,6 +2,7 @@ import { OAuth2Client, type TokenPayload } from "google-auth-library";
 import config from "@/app/config";
 import { MESSAGES } from "@/app/constants";
 import { ERROR_CODES } from "@/app/constants/errorCodes";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import prisma from "@/app/lib/prisma";
 import redis from "@/app/lib/redis";
 import AppError from "@/app/utils/AppError";
@@ -188,6 +189,13 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		"Email Verification Successful",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.EMAIL_VERIFIED",
+		description: `${user.name} verified their email address`,
+		metadata: { email: user.email },
+	});
+
 	return {
 		id: user.id,
 		name: user.name,
@@ -293,6 +301,13 @@ const login = async (payload: ILogin) => {
 			ERROR_CODES.EMAIL_NOT_VERIFIED,
 		);
 	}
+
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.LOGIN",
+		description: `${user.name} signed in with email and password`,
+		metadata: { email: user.email },
+	});
 
 	return buildAuthResult(user);
 };
@@ -516,6 +531,13 @@ const googleLogin = async (payload: IGoogleLogin) => {
 		return existingUser;
 	});
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.GOOGLE_LOGIN",
+		description: `${user.name} signed in with Google`,
+		metadata: { email: user.email },
+	});
+
 	return buildAuthResult(user);
 };
 
@@ -730,6 +752,13 @@ const resetPassword = async (payload: IResetPassword) => {
 		"Password Reset Successful",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.PASSWORD_RESET",
+		description: `${user.name} reset their account password`,
+		metadata: { email: user.email },
+	});
+
 	return user;
 };
 
@@ -803,6 +832,15 @@ const updateMe = async (
 		},
 	});
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: updatedUser.id,
+		action: "AUTH.PROFILE_UPDATED",
+		description: `${updatedUser.name} updated their profile`,
+		metadata: {
+			updatedFields: Object.keys(data),
+		},
+	});
+
 	return updatedUser;
 };
 
@@ -863,11 +901,24 @@ const updatePassword = async (userId: string, payload: IUpdatePassword) => {
 		"Password Updated Successfully",
 	);
 
+	await ActivityLogServices.recordAuthActivity({
+		userId: user.id,
+		action: "AUTH.PASSWORD_UPDATED",
+		description: `${user.name} updated their account password`,
+	});
+
 	return null;
 };
 
 // Logout is stateless from the server side: the client clears its auth cookies.
-const logout = async () => {
+const logout = async (userId?: string) => {
+	if (userId) {
+		await ActivityLogServices.recordAuthActivity({
+			userId,
+			action: "AUTH.LOGOUT",
+			description: "User signed out",
+		});
+	}
 	return null;
 };
 

@@ -73,11 +73,12 @@ const getProjectById = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updateProject = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.updateProject(
 		organizationId,
 		req.params.projectId as string,
 		UpdateProjectBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -89,10 +90,11 @@ const updateProject = catchAsync(async (req: Request, res: Response) => {
 });
 
 const archiveProject = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.archiveProject(
 		organizationId,
 		req.params.projectId as string,
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -120,11 +122,12 @@ const getProjectMembers = catchAsync(async (req: Request, res: Response) => {
 });
 
 const addProjectMember = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.addProjectMember(
 		organizationId,
 		req.params.projectId as string,
 		AddProjectMemberBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -136,12 +139,13 @@ const addProjectMember = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updateProjectMember = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.updateProjectMember(
 		organizationId,
 		req.params.projectId as string,
 		req.params.memberId as string,
 		UpdateProjectMemberBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -153,11 +157,12 @@ const updateProjectMember = catchAsync(async (req: Request, res: Response) => {
 });
 
 const removeProjectMember = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.removeProjectMember(
 		organizationId,
 		req.params.projectId as string,
 		req.params.memberId as string,
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -185,11 +190,12 @@ const getProjectTimeline = catchAsync(async (req: Request, res: Response) => {
 });
 
 const addTaskDependency = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.addTaskDependency(
 		organizationId,
 		req.params.taskId as string,
 		AddTaskDependencyBodyZodSchema.parse(req.body),
+		user.id,
 	);
 
 	sendResponse(res, {
@@ -201,10 +207,11 @@ const addTaskDependency = catchAsync(async (req: Request, res: Response) => {
 });
 
 const removeTaskDependency = catchAsync(async (req: Request, res: Response) => {
-	const { organizationId } = getContext(req);
+	const { user, organizationId } = getContext(req);
 	const result = await ProjectServices.removeTaskDependency(
 		organizationId,
 		req.params.dependencyId as string,
+		user.id,
 	);
 
 	sendResponse(res, {

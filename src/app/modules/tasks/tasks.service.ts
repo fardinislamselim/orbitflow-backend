@@ -1,6 +1,7 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -201,7 +202,7 @@ const createTask = async (
 			})
 		)._max.position ?? -1) + 1;
 
-	return prisma.task.create({
+	const createdTask = await prisma.task.create({
 		data: {
 			organizationId,
 			projectId: payload.projectId,
@@ -218,6 +219,23 @@ const createTask = async (
 		},
 		select: taskListSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: createdTask.projectId,
+		userId: user.id,
+		action: "TASK.CREATED",
+		entityType: "TASK",
+		entityId: createdTask.id,
+		description: `Created task "${createdTask.title}"`,
+		metadata: {
+			status: createdTask.status,
+			priority: createdTask.priority,
+			assigneeId: createdTask.assigneeId,
+		},
+	});
+
+	return createdTask;
 };
 
 const getTasks = async (
@@ -291,6 +309,7 @@ const updateTask = async (
 	organizationId: string,
 	taskId: string,
 	payload: IUpdateTaskPayload,
+	actorId?: string,
 ) => {
 	if (!Object.keys(payload).length) {
 		throw invalidField("body", "provide at least one field to update");
@@ -298,7 +317,13 @@ const updateTask = async (
 
 	const existing = await prisma.task.findFirst({
 		where: { id: taskId, organizationId, deletedAt: null },
-		select: { id: true, status: true, startDate: true, dueDate: true },
+		select: {
+			id: true,
+			projectId: true,
+			status: true,
+			startDate: true,
+			dueDate: true,
+		},
 	});
 	if (!existing) throw notFound();
 
@@ -318,7 +343,7 @@ const updateTask = async (
 		completedAt = payload.status === TaskStatus.DONE ? new Date() : null;
 	}
 
-	return prisma.task.update({
+	const updatedTask = await prisma.task.update({
 		where: { id: taskId },
 		data: {
 			...(payload.title !== undefined && { title: payload.title }),
@@ -336,15 +361,51 @@ const updateTask = async (
 		},
 		select: taskListSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: updatedTask.projectId,
+		userId: actorId ?? null,
+		action: "TASK.UPDATED",
+		entityType: "TASK",
+		entityId: updatedTask.id,
+		description: `Updated task "${updatedTask.title}"`,
+		metadata: {
+			updatedFields: Object.keys(payload),
+			status: updatedTask.status,
+		},
+	});
+
+	return updatedTask;
 };
 
-const deleteTask = async (organizationId: string, taskId: string) => {
+const deleteTask = async (
+	organizationId: string,
+	taskId: string,
+	actorId?: string,
+) => {
+	const existing = await prisma.task.findFirst({
+		where: { id: taskId, organizationId, deletedAt: null },
+		select: { id: true, projectId: true, title: true },
+	});
+	if (!existing) throw notFound();
+
 	const deletedAt = new Date();
 	const deleted = await prisma.task.updateMany({
 		where: { id: taskId, organizationId, deletedAt: null },
 		data: { deletedAt },
 	});
 	if (deleted.count === 0) throw notFound();
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: existing.projectId,
+		userId: actorId ?? null,
+		action: "TASK.DELETED",
+		entityType: "TASK",
+		entityId: taskId,
+		description: `Deleted task "${existing.title}"`,
+	});
 
 	return { id: taskId, deletedAt };
 };
@@ -354,8 +415,9 @@ const moveTask = async (
 	organizationId: string,
 	taskId: string,
 	payload: IMoveTaskPayload,
+	actorId?: string,
 ) => {
-	return prisma.$transaction(async (tx) => {
+	const moved = await prisma.$transaction(async (tx) => {
 		const task = await tx.task.findFirst({
 			where: { id: taskId, organizationId, deletedAt: null },
 			select: { id: true, projectId: true, status: true, position: true },
@@ -421,21 +483,43 @@ const moveTask = async (
 			),
 		);
 
-		return tx.task.findUnique({
+		const updatedTask = await tx.task.findUnique({
 			where: { id: taskId },
 			select: taskListSelect,
 		});
+
+		return { updatedTask, fromStatus: task.status };
 	});
+
+	if (moved.updatedTask) {
+		await ActivityLogServices.recordActivity({
+			organizationId,
+			projectId: moved.updatedTask.projectId,
+			userId: actorId ?? null,
+			action: "TASK.MOVED",
+			entityType: "TASK",
+			entityId: taskId,
+			description: `Moved task "${moved.updatedTask.title}" from ${moved.fromStatus} to ${payload.status}`,
+			metadata: {
+				fromStatus: moved.fromStatus,
+				toStatus: payload.status,
+				position: payload.position,
+			},
+		});
+	}
+
+	return moved.updatedTask;
 };
 
 const createSubtask = async (
 	organizationId: string,
 	taskId: string,
 	payload: ICreateSubtaskPayload,
+	actorId?: string,
 ) => {
 	const task = await prisma.task.findFirst({
 		where: { id: taskId, organizationId, deletedAt: null },
-		select: { id: true },
+		select: { id: true, projectId: true },
 	});
 	if (!task) throw notFound();
 
@@ -452,7 +536,7 @@ const createSubtask = async (
 			})
 		)._max.position ?? -1) + 1;
 
-	return prisma.subTask.create({
+	const subtask = await prisma.subTask.create({
 		data: {
 			taskId,
 			title: payload.title,
@@ -462,6 +546,19 @@ const createSubtask = async (
 		},
 		select: subtaskSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: task.projectId,
+		userId: actorId ?? null,
+		action: "TASK.SUBTASK_CREATED",
+		entityType: "SUBTASK",
+		entityId: subtask.id,
+		description: `Added subtask "${subtask.title}"`,
+		metadata: { taskId },
+	});
+
+	return subtask;
 };
 
 const updateSubtask = async (
@@ -469,6 +566,7 @@ const updateSubtask = async (
 	taskId: string,
 	subtaskId: string,
 	payload: IUpdateSubtaskPayload,
+	actorId?: string,
 ) => {
 	if (!Object.keys(payload).length) {
 		throw invalidField("body", "provide at least one field to update");
@@ -480,7 +578,7 @@ const updateSubtask = async (
 			taskId,
 			task: { organizationId, deletedAt: null },
 		},
-		select: { id: true },
+		select: { id: true, task: { select: { projectId: true } } },
 	});
 	if (!subtask) throw notFound();
 
@@ -488,7 +586,7 @@ const updateSubtask = async (
 		await assertActiveOrgMember(organizationId, payload.assigneeId);
 	}
 
-	return prisma.subTask.update({
+	const updated = await prisma.subTask.update({
 		where: { id: subtaskId },
 		data: {
 			...(payload.title !== undefined && { title: payload.title }),
@@ -505,12 +603,26 @@ const updateSubtask = async (
 		},
 		select: subtaskSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: subtask.task.projectId,
+		userId: actorId ?? null,
+		action: "TASK.SUBTASK_UPDATED",
+		entityType: "SUBTASK",
+		entityId: subtaskId,
+		description: `Updated subtask "${updated.title}"`,
+		metadata: { taskId, updatedFields: Object.keys(payload) },
+	});
+
+	return updated;
 };
 
 const toggleSubtask = async (
 	organizationId: string,
 	taskId: string,
 	subtaskId: string,
+	actorId?: string,
 ) => {
 	const subtask = await prisma.subTask.findFirst({
 		where: {
@@ -518,22 +630,51 @@ const toggleSubtask = async (
 			taskId,
 			task: { organizationId, deletedAt: null },
 		},
-		select: { id: true, isCompleted: true },
+		select: {
+			id: true,
+			title: true,
+			isCompleted: true,
+			task: { select: { projectId: true } },
+		},
 	});
 	if (!subtask) throw notFound();
 
-	return prisma.subTask.update({
+	const updated = await prisma.subTask.update({
 		where: { id: subtaskId },
 		data: { isCompleted: !subtask.isCompleted },
 		select: subtaskSelect,
 	});
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: subtask.task.projectId,
+		userId: actorId ?? null,
+		action: "TASK.SUBTASK_TOGGLED",
+		entityType: "SUBTASK",
+		entityId: subtaskId,
+		description: `${updated.isCompleted ? "Completed" : "Reopened"} subtask "${subtask.title}"`,
+		metadata: { taskId, isCompleted: updated.isCompleted },
+	});
+
+	return updated;
 };
 
 const deleteSubtask = async (
 	organizationId: string,
 	taskId: string,
 	subtaskId: string,
+	actorId?: string,
 ) => {
+	const existing = await prisma.subTask.findFirst({
+		where: {
+			id: subtaskId,
+			taskId,
+			task: { organizationId, deletedAt: null },
+		},
+		select: { id: true, title: true, task: { select: { projectId: true } } },
+	});
+	if (!existing) throw notFound();
+
 	const removed = await prisma.subTask.deleteMany({
 		where: {
 			id: subtaskId,
@@ -542,6 +683,17 @@ const deleteSubtask = async (
 		},
 	});
 	if (removed.count === 0) throw notFound();
+
+	await ActivityLogServices.recordActivity({
+		organizationId,
+		projectId: existing.task.projectId,
+		userId: actorId ?? null,
+		action: "TASK.SUBTASK_DELETED",
+		entityType: "SUBTASK",
+		entityId: subtaskId,
+		description: `Deleted subtask "${existing.title}"`,
+		metadata: { taskId },
+	});
 
 	return { id: subtaskId };
 };

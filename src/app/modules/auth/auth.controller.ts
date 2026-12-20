@@ -163,8 +163,8 @@ const updateMe = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
-const logout = catchAsync(async (_req: Request, res: Response) => {
-	await authServices.logout();
+const logout = catchAsync(async (req: Request, res: Response) => {
+	await authServices.logout(req.user?.userId);
 
 	clearAuthCookie(res);
 

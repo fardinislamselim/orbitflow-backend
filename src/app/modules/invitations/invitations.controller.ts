@@ -81,6 +81,7 @@ const resendInvitation = catchAsync(async (req: Request, res: Response) => {
 	const result = await invitationsServices.resendInvitation(
 		req.organizationId!,
 		req.params.id as string,
+		req.user!.id,
 	);
 
 	sendResponse(res, {
@@ -95,6 +96,7 @@ const revokeInvitation = catchAsync(async (req: Request, res: Response) => {
 	const result = await invitationsServices.revokeInvitation(
 		req.organizationId!,
 		req.params.id as string,
+		req.user!.id,
 	);
 
 	sendResponse(res, {
