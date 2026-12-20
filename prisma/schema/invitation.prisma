@@ -5,17 +5,20 @@ model Invitation {
   email          String           @db.VarChar(255)
   role           OrganizationRole @default(TEAM_MEMBER)
   invitationType InvitationType   @default(MEMBER) @map("invitation_type")
+  status         InvitationStatus @default(PENDING)
   tokenHash      String           @unique @map("token_hash") @db.VarChar(255)
   invitedBy      String           @map("invited_by") @db.Uuid
   expiresAt      DateTime         @map("expires_at") @db.Timestamptz(6)
   acceptedAt     DateTime?        @map("accepted_at") @db.Timestamptz(6)
   revokedAt      DateTime?        @map("revoked_at") @db.Timestamptz(6)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inviter      User         @relation("InvitationInvitedBy", fields: [invitedBy], references: [id], onDelete: Restrict)
   workspace    Workspace?   @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "invitations_workspace_same_org_fk")
 
   @@index([organizationId, email], map: "invitations_org_email_idx")
+  @@index([organizationId, status], map: "invitations_org_status_idx")
   @@map("invitations")
 }

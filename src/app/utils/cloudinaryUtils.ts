@@ -15,7 +15,9 @@ export const uploadCloudinary = async (buffer: Buffer) => {
 					}
 
 					if (!result) {
-						return reject(new AppError(500, ERROR_CODES.CLOUDINARY_UPLOAD_FAILED));
+						return reject(
+							new AppError(500, ERROR_CODES.CLOUDINARY_UPLOAD_FAILED),
+						);
 					}
 
 					resolve(result);

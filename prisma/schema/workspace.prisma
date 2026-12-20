@@ -1,18 +1,38 @@
 model Workspace {
-  id             String        @id @default(uuid()) @db.Uuid
-  organizationId String        @map("organization_id") @db.Uuid
-  name           String        @db.VarChar(150)
-  type           WorkspaceType @default(INTERNAL)
-  description    String?       @db.Text
-  settings       Json          @default("{}") @db.JsonB
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                   String        @id @default(uuid()) @db.Uuid
+  organizationId       String        @map("organization_id") @db.Uuid
+  name                 String        @db.VarChar(150)
+  slug                 String?       @db.VarChar(180)
+  type                 WorkspaceType @default(INTERNAL)
+  description          String?       @db.Text
+  monthlyRetainerHours Float?        @map("monthly_retainer_hours")
+  isArchived           Boolean       @default(false) @map("is_archived")
+  settings             Json          @default("{}") @db.JsonB
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invitations  Invitation[]
   projects     Project[]
+  members      WorkspaceMember[]
 
   @@unique([id, organizationId], name: "workspaces_id_org_unique", map: "workspaces_id_org_unique")
+  @@unique([organizationId, slug], map: "workspaces_org_slug_unique")
   @@index([organizationId, type], map: "workspaces_org_type_idx")
   @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId], map: "workspace_members_workspace_user_unique")
+  @@index([userId], map: "workspace_members_user_id_idx")
+  @@map("workspace_members")
 }

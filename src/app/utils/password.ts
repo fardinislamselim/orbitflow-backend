@@ -2,10 +2,7 @@ import bcrypt from "bcryptjs";
 import config from "../config/index.js";
 
 export const generateHashPassword = async (password: string) => {
-	const hashedPassword = await bcrypt.hash(
-		password,
-		10,
-	);
+	const hashedPassword = await bcrypt.hash(password, 10);
 
 	return hashedPassword;
 };

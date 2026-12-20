@@ -1,142 +1,122 @@
-import { type NextFunction, type Request, type Response, Router } from 'express';
-import httpStatus from 'http-status';
-import { ERROR_CODES, MESSAGES } from '@/app/constants';
-import validateRequest from '@/app/middlewares/validateRequest';
-import AppError from '@/app/utils/AppError';
-import type { OrganizationRole } from '@/generated/prisma/enums';
-import { ProjectController } from './project.controller';
-import type { TOrgRequest } from './project.interface';
+import { Router } from "express";
+import { authGuard } from "@/app/middlewares/authGuard";
+import { rbacGuard } from "@/app/middlewares/rbacGuard";
+import { tenantGuard } from "@/app/middlewares/tenantGuard";
+import validateRequest from "@/app/middlewares/validateRequest";
+import { OrganizationRole } from "@/generated/prisma/enums";
+import { ProjectController } from "./project.controller";
 import {
-  AddProjectMemberValidationZodSchema,
-  AddTaskDependencyValidationZodSchema,
-  CreateProjectValidationZodSchema,
-  ProjectIdValidationZodSchema,
-  ProjectListValidationZodSchema,
-  ProjectMemberIdValidationZodSchema,
-  TaskDependencyIdValidationZodSchema,
-  UpdateProjectMemberValidationZodSchema,
-  UpdateProjectValidationZodSchema,
-} from './project.validation';
+	AddProjectMemberValidationZodSchema,
+	AddTaskDependencyValidationZodSchema,
+	CreateProjectValidationZodSchema,
+	ProjectIdValidationZodSchema,
+	ProjectListValidationZodSchema,
+	ProjectMemberIdValidationZodSchema,
+	TaskDependencyIdValidationZodSchema,
+	UpdateProjectMemberValidationZodSchema,
+	UpdateProjectValidationZodSchema,
+} from "./project.validation";
 
-export const TEAM_ROLES: OrganizationRole[] = ['ORG_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER'];
-export const MANAGER_ROLES: OrganizationRole[] = ['ORG_ADMIN', 'PROJECT_MANAGER'];
-
-// Local testing only, remove before opening the PR
-export const mockDevContext =(req: Request, _res: Response, next: NextFunction) => {
-  const orgReq = req as TOrgRequest;
-  orgReq.user = {
-    id: req.headers['x-test-user-id'] as string,
-    role: ((req.headers['x-test-role'] as string) || 'ORG_ADMIN') as OrganizationRole,
-  };
-  orgReq.organizationId = req.headers['x-organization-id'] as string;
-  next();
-};
-
-// TODO(sakebul): replace with rbacGuard once Engineer 1's guards are merged
-export const allowRoles = (...roles: OrganizationRole[]) => {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    const { user } = req as TOrgRequest;
-    if (!user || !roles.includes(user.role)) {
-      return next(new AppError(httpStatus.FORBIDDEN, MESSAGES.COMMON.FORBIDDEN, ERROR_CODES.FORBIDDEN));
-    }
-    next();
-  };
-};
+const MANAGER_ROLES: OrganizationRole[] = [
+	OrganizationRole.ORG_ADMIN,
+	OrganizationRole.PROJECT_MANAGER,
+];
 
 const router = Router();
 
-router.use(mockDevContext);
+router.use(authGuard(), tenantGuard);
 
 router.post(
-  '/',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(CreateProjectValidationZodSchema),
-  ProjectController.createProject
+	"/",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(CreateProjectValidationZodSchema),
+	ProjectController.createProject,
 );
 
 router.get(
-  '/',
-  allowRoles(...TEAM_ROLES),
-  validateRequest(ProjectListValidationZodSchema),
-  ProjectController.getProjects
+	"/",
+	validateRequest(ProjectListValidationZodSchema),
+	ProjectController.getProjects,
 );
 
 router.get(
-  '/:projectId',
-  allowRoles(...TEAM_ROLES),
-  validateRequest(ProjectIdValidationZodSchema),
-  ProjectController.getProjectById
+	"/:projectId/timeline",
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectTimeline,
+);
+
+router.get(
+	"/:projectId/gantt",
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectTimeline,
+);
+
+router.get(
+	"/:projectId/members",
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectMembers,
+);
+
+router.post(
+	"/:projectId/members",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(AddProjectMemberValidationZodSchema),
+	ProjectController.addProjectMember,
 );
 
 router.patch(
-  '/:projectId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(UpdateProjectValidationZodSchema),
-  ProjectController.updateProject
+	"/:projectId/members/:memberId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(UpdateProjectMemberValidationZodSchema),
+	ProjectController.updateProjectMember,
+);
+
+router.delete(
+	"/:projectId/members/:memberId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ProjectMemberIdValidationZodSchema),
+	ProjectController.removeProjectMember,
+);
+
+router.get(
+	"/:projectId",
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.getProjectById,
+);
+
+router.patch(
+	"/:projectId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(UpdateProjectValidationZodSchema),
+	ProjectController.updateProject,
 );
 
 // archives, the project row is kept
 router.delete(
-  '/:projectId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(ProjectIdValidationZodSchema),
-  ProjectController.archiveProject
+	"/:projectId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(ProjectIdValidationZodSchema),
+	ProjectController.archiveProject,
 );
 
-router.get(
-  '/:projectId/timeline',
-  allowRoles(...TEAM_ROLES),
-  validateRequest(ProjectIdValidationZodSchema),
-  ProjectController.getProjectTimeline
-);
-
-// Project members
-router.get(
-  '/:projectId/members',
-  allowRoles(...TEAM_ROLES),
-  validateRequest(ProjectIdValidationZodSchema),
-  ProjectController.getProjectMembers
-);
-
-router.post(
-  '/:projectId/members',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(AddProjectMemberValidationZodSchema),
-  ProjectController.addProjectMember
-);
-
-router.patch(
-  '/:projectId/members/:memberId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(UpdateProjectMemberValidationZodSchema),
-  ProjectController.updateProjectMember
-);
-
-router.delete(
-  '/:projectId/members/:memberId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(ProjectMemberIdValidationZodSchema),
-  ProjectController.removeProjectMember
-);
-
-// Task dependencies, mounted at the org level so the paths match the API doc:
+// Task dependencies, mounted at the org level:
 // POST /tasks/:taskId/dependencies and DELETE /dependencies/:dependencyId
 const dependencyRouter = Router();
 
-dependencyRouter.use(mockDevContext);
+dependencyRouter.use(authGuard(), tenantGuard);
 
 dependencyRouter.post(
-  '/tasks/:taskId/dependencies',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(AddTaskDependencyValidationZodSchema),
-  ProjectController.addTaskDependency
+	"/tasks/:taskId/dependencies",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(AddTaskDependencyValidationZodSchema),
+	ProjectController.addTaskDependency,
 );
 
 dependencyRouter.delete(
-  '/dependencies/:dependencyId',
-  allowRoles(...MANAGER_ROLES),
-  validateRequest(TaskDependencyIdValidationZodSchema),
-  ProjectController.removeTaskDependency
+	"/dependencies/:dependencyId",
+	rbacGuard(...MANAGER_ROLES),
+	validateRequest(TaskDependencyIdValidationZodSchema),
+	ProjectController.removeTaskDependency,
 );
 
 export const ProjectRoutes = router;

@@ -9,7 +9,6 @@ interface Config {
   nodeEnv: string;
   timezone: string;
   databaseUrl: string;
-
   redisUrl: string;
   redisHost: string;
   redisPort: number;

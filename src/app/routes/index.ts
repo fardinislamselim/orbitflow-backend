@@ -1,7 +1,17 @@
 import { Router } from "express";
-import { OrganizationsRoutes } from "../module/organizations/organizations.route";
-import { WorkspacesRoutes } from "../module/workspaces/workspaces.route";
+import { AttachmentRoutes } from "../modules/attachments/attachments.route";
 import { AuthRoutes } from "../modules/auth/auth.route";
+import { ColumnRoutes } from "../modules/columns/column.route";
+import { CommentRoutes } from "../modules/comments/comments.route";
+import { DeliverableRoutes } from "../modules/deliverables/deliverables.route";
+import { InvitationRoutes } from "../modules/invitations/invitations.routes";
+import { OrganizationsRoutes } from "../modules/organizations/organizations.route";
+import {
+	ProjectRoutes,
+	TaskDependencyRoutes,
+} from "../modules/projects/project.route";
+import { TaskRoutes } from "../modules/tasks/tasks.route";
+import { WorkspacesRoutes } from "../modules/workspaces/workspaces.route";
 import { HealthRoutes } from "./health.route";
 
 interface IModuleRoute {
@@ -25,17 +35,41 @@ const moduleRoutes: IModuleRoute[] = [
 		route: OrganizationsRoutes,
 	},
 	{
+		path: "/invitations",
+		route: InvitationRoutes,
+	},
+	{
 		path: "/workspaces",
 		route: WorkspacesRoutes,
 	},
-	// Future module routes:
-	// { path: '/orgs', route: OrgRoutes },
-	// { path: '/projects', route: ProjectRoutes },
-	// { path: '/tasks', route: TaskRoutes },
-	// { path: '/deliverables', route: DeliverableRoutes },
-	// { path: '/portal', route: PortalRoutes },
-	// { path: '/automations', route: AutomationRoutes },
-	// { path: '/analytics', route: AnalyticsRoutes },
+	{
+		path: "/projects",
+		route: ProjectRoutes,
+	},
+	{
+		path: "/tasks",
+		route: TaskRoutes,
+	},
+	{
+		path: "/comments",
+		route: CommentRoutes,
+	},
+	{
+		path: "/attachments",
+		route: AttachmentRoutes,
+	},
+	{
+		path: "/deliverables",
+		route: DeliverableRoutes,
+	},
+	{
+		path: "/",
+		route: ColumnRoutes,
+	},
+	{
+		path: "/",
+		route: TaskDependencyRoutes,
+	},
 ];
 
 // Dynamically mount all feature module routers under /api/v1

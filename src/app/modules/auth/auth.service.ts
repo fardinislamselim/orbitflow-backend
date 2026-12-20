@@ -1,8 +1,7 @@
-import type { TokenPayload } from "google-auth-library";
+import { OAuth2Client, type TokenPayload } from "google-auth-library";
 import config from "@/app/config";
 import { MESSAGES } from "@/app/constants";
 import { ERROR_CODES } from "@/app/constants/errorCodes";
-import { googleClient } from "@/app/lib/googleAuth";
 import prisma from "@/app/lib/prisma";
 import redis from "@/app/lib/redis";
 import AppError from "@/app/utils/AppError";
@@ -14,7 +13,7 @@ import { sentEmail } from "@/app/utils/sentEmail";
 import { AuthProvider, PlatformRole } from "@/generated/prisma/enums";
 import type {
 	IForgotPassword,
-	IGoogleLoginPayload,
+	IGoogleLogin,
 	IJwtPayload,
 	ILogin,
 	IPendingRegistration,
@@ -26,6 +25,8 @@ import type {
 	IVerifyEmail,
 	IVerifyResetOtp,
 } from "./auth.interface";
+
+const googleClient = new OAuth2Client();
 
 // Registration pending data lives in Redis for 10 minutes until the OTP is verified.
 const REGISTRATION_TTL_SECONDS = 600;
@@ -199,6 +200,7 @@ const buildAuthResult = async (user: {
 	id: string;
 	name: string;
 	email: string;
+	avatar?: string | null;
 	role: PlatformRole;
 	emailVerified: boolean;
 }) => {
@@ -227,6 +229,7 @@ const buildAuthResult = async (user: {
 			id: user.id,
 			name: user.name,
 			email: user.email,
+			avatar: user.avatar ?? null,
 			role: user.role,
 			emailVerified: user.emailVerified,
 		},
@@ -311,9 +314,17 @@ interface GoogleUserInfoResponse {
 }
 
 const resolveGoogleProfile = async (
-	payload: IGoogleLoginPayload,
+	payload: IGoogleLogin,
 ): Promise<ResolvedGoogleProfile> => {
 	if (payload.idToken) {
+		if (!config.oAuthClientId) {
+			throw new AppError(
+				500,
+				"Google OAuth is not configured on the server.",
+				ERROR_CODES.INTERNAL_SERVER_ERROR,
+			);
+		}
+
 		let googleTokenPayload: TokenPayload | undefined;
 
 		try {
@@ -343,7 +354,7 @@ const resolveGoogleProfile = async (
 		const email = googleTokenPayload.email.toLowerCase().trim();
 		return {
 			email,
-			name: googleTokenPayload.name?.trim() || email.split("@")[0],
+			name: googleTokenPayload.name?.trim() || email.split("@")[0] || "OrbitFlow User",
 			avatar: googleTokenPayload.picture || null,
 			providerAccountId: googleTokenPayload.sub,
 			emailVerified: Boolean(googleTokenPayload.email_verified),
@@ -405,7 +416,7 @@ const resolveGoogleProfile = async (
 		const email = rawEmail.toLowerCase().trim();
 		return {
 			email,
-			name: userInfo.name?.trim() || email.split("@")[0],
+			name: userInfo.name?.trim() || email.split("@")[0] || "OrbitFlow User",
 			avatar: userInfo.picture || null,
 			providerAccountId,
 			emailVerified: Boolean(
@@ -421,7 +432,7 @@ const resolveGoogleProfile = async (
 	);
 };
 
-const googleLogin = async (payload: IGoogleLoginPayload) => {
+const googleLogin = async (payload: IGoogleLogin) => {
 	const { email, name, avatar, providerAccountId, emailVerified } =
 		await resolveGoogleProfile(payload);
 
@@ -456,21 +467,25 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 		return buildAuthResult(user);
 	}
 
-	// 2) No Google link yet. If a user exists with this email, link Google and log them in.
-	//    This allows users who registered with credentials to also sign in with Google.
-	const existingUser = await prisma.user.findUnique({ where: { email } });
+	// 2) Link Google to an existing email user or create a new user atomically.
+	const user = await prisma.$transaction(async (tx) => {
+		let existingUser = await tx.user.findUnique({
+			where: { email },
+		});
 
-	if (existingUser) {
-		const user = await prisma.$transaction(async (tx) => {
-			await tx.authAccount.create({
+		if (!existingUser) {
+			existingUser = await tx.user.create({
 				data: {
-					userId: existingUser.id,
-					provider: AuthProvider.GOOGLE,
-					providerAccountId,
+					name,
+					email,
+					password: null,
+					avatar,
+					role: PlatformRole.USER,
+					emailVerified,
 				},
 			});
-
-			return tx.user.update({
+		} else if ((!existingUser.emailVerified && emailVerified) || (!existingUser.avatar && avatar)) {
+			existingUser = await tx.user.update({
 				where: { id: existingUser.id },
 				data: {
 					emailVerified: existingUser.emailVerified
@@ -479,33 +494,26 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 					avatar: existingUser.avatar ?? avatar,
 				},
 			});
-		});
+		}
 
-		return buildAuthResult(user);
-	}
-
-	// 3) No existing user: create the user and the Google auth provider.
-	const user = await prisma.$transaction(async (tx) => {
-		const createdUser = await tx.user.create({
-			data: {
-				name,
-				email,
-				password: null,
-				avatar,
-				role: PlatformRole.USER,
-				emailVerified,
+		await tx.authAccount.upsert({
+			where: {
+				auth_accounts_provider_account_unique: {
+					provider: AuthProvider.GOOGLE,
+					providerAccountId,
+				},
 			},
-		});
-
-		await tx.authAccount.create({
-			data: {
-				userId: createdUser.id,
+			create: {
+				userId: existingUser.id,
 				provider: AuthProvider.GOOGLE,
 				providerAccountId,
 			},
+			update: {
+				userId: existingUser.id,
+			},
 		});
 
-		return createdUser;
+		return existingUser;
 	});
 
 	return buildAuthResult(user);
@@ -863,7 +871,7 @@ const logout = async () => {
 	return null;
 };
 
-export const AuthServices = {
+export const authServices = {
 	register,
 	verifyEmail,
 	forgotPassword,

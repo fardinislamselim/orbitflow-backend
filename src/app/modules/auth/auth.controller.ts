@@ -1,18 +1,17 @@
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import httpStatus from "http-status";
-import { MESSAGES } from "@/app/constants";
+import { ERROR_CODES, MESSAGES } from "@/app/constants";
+import AppError from "@/app/utils/AppError";
 import { clearAuthCookie, setAuthCookie } from "@/app/utils/authCookie";
-import { AuthServices } from "./auth.service";
-
+import { authServices } from "./auth.service";
 
 const register = catchAsync(async (req: Request, res: Response) => {
-   const image = req.file?.buffer;
-   const payload = req.body;
-	
-   
-   const result = await AuthServices.register(payload, image as Buffer);
+	const image = req.file?.buffer;
+	const payload = req.body;
+
+	const result = await authServices.register(payload, image as Buffer);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -23,7 +22,7 @@ const register = catchAsync(async (req: Request, res: Response) => {
 });
 
 const verifyEmail = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.verifyEmail(req.body);
+	const result = await authServices.verifyEmail(req.body);
 
 	sendResponse(res, {
 		statusCode: httpStatus.CREATED,
@@ -33,21 +32,8 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
-const googleLogin = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.googleLogin(req.body);
-
-	setAuthCookie(res, result.tokens);
-
-	sendResponse(res, {
-		statusCode: httpStatus.OK,
-		success: true,
-		message: MESSAGES.AUTH.GOOGLE_LOGIN_SUCCESS,
-		data: result.user,
-	});
-});
-
 const login = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.login(req.body);
+	const result = await authServices.login(req.body);
 
 	setAuthCookie(res, result.tokens);
 
@@ -55,14 +41,43 @@ const login = catchAsync(async (req: Request, res: Response) => {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: MESSAGES.AUTH.LOGIN_SUCCESS,
-		data: result.user,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+			user: result.user,
+		},
+	});
+});
+
+const googleLogin = catchAsync(async (req: Request, res: Response) => {
+	const result = await authServices.googleLogin(req.body);
+
+	setAuthCookie(res, result.tokens);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: MESSAGES.AUTH.GOOGLE_LOGIN_SUCCESS,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+			user: result.user,
+		},
 	});
 });
 
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
-	const token = req.body?.refreshToken || req.cookies?.refreshToken;
+	const token = req.cookies?.refreshToken || req.body?.refreshToken;
 
-	const result = await AuthServices.refreshToken(token);
+	if (!token) {
+		throw new AppError(
+			httpStatus.UNAUTHORIZED,
+			MESSAGES.AUTH.UNAUTHENTICATED,
+			ERROR_CODES.UNAUTHENTICATED,
+		);
+	}
+
+	const result = await authServices.refreshToken(token);
 
 	setAuthCookie(res, result.tokens);
 
@@ -70,12 +85,15 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: MESSAGES.AUTH.TOKEN_REFRESHED,
-		data: result.user,
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+		},
 	});
 });
 
 const forgotPassword = catchAsync(async (req: Request, res: Response) => {
-	await AuthServices.forgotPassword(req.body);
+	await authServices.forgotPassword(req.body);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -86,7 +104,7 @@ const forgotPassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const verifyResetOtp = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.verifyResetOtp(req.body);
+	const result = await authServices.verifyResetOtp(req.body);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -97,7 +115,7 @@ const verifyResetOtp = catchAsync(async (req: Request, res: Response) => {
 });
 
 const resetPassword = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.resetPassword(req.body);
+	const result = await authServices.resetPassword(req.body);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -108,7 +126,7 @@ const resetPassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updatePassword = catchAsync(async (req: Request, res: Response) => {
-	await AuthServices.updatePassword(req.user!.userId, req.body);
+	await authServices.updatePassword(req.user!.userId, req.body);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -119,7 +137,7 @@ const updatePassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getMe = catchAsync(async (req: Request, res: Response) => {
-	const result = await AuthServices.getMe(req.user!.userId);
+	const result = await authServices.getMe(req.user!.userId);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -131,7 +149,11 @@ const getMe = catchAsync(async (req: Request, res: Response) => {
 
 const updateMe = catchAsync(async (req: Request, res: Response) => {
 	const avatar = req.file?.buffer;
-	const result = await AuthServices.updateMe(req.user!.userId, req.body, avatar);
+	const result = await authServices.updateMe(
+		req.user!.userId,
+		req.body,
+		avatar,
+	);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -142,7 +164,7 @@ const updateMe = catchAsync(async (req: Request, res: Response) => {
 });
 
 const logout = catchAsync(async (_req: Request, res: Response) => {
-	await AuthServices.logout();
+	await authServices.logout();
 
 	clearAuthCookie(res);
 
@@ -154,7 +176,7 @@ const logout = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
-export const AuthControllers = {
+export const authControllers = {
 	register,
 	verifyEmail,
 	forgotPassword,
