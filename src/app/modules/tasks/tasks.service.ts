@@ -52,6 +52,7 @@ const taskListSelect = {
   dueDate: true,
   completedAt: true,
   position: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
   assignee: { select: userSummarySelect },
@@ -323,23 +324,54 @@ const updateTask = async (
     completedAt = payload.status === TaskStatus.DONE ? new Date() : null;
   }
 
-  const updated = await prisma.task.update({
-    where: { id: taskId },
-    data: {
-      ...(payload.title !== undefined && { title: payload.title }),
-      ...(payload.description !== undefined && {
-        description: payload.description,
-      }),
-      ...(payload.status !== undefined && { status: payload.status }),
-      ...(payload.priority !== undefined && { priority: payload.priority }),
-      ...(payload.assigneeId !== undefined && {
-        assigneeId: payload.assigneeId,
-      }),
-      ...(startDate !== undefined && { startDate }),
-      ...(dueDate !== undefined && { dueDate }),
-      ...(completedAt !== undefined && { completedAt }),
-    },
-    select: taskListSelect,
+  const updateData: Prisma.TaskUpdateManyMutationInput = {
+    ...(payload.title !== undefined && { title: payload.title }),
+    ...(payload.description !== undefined && {
+      description: payload.description,
+    }),
+    ...(payload.status !== undefined && { status: payload.status }),
+    ...(payload.priority !== undefined && { priority: payload.priority }),
+    ...(payload.assigneeId !== undefined && {
+      assigneeId: payload.assigneeId,
+    }),
+    ...(startDate !== undefined && { startDate }),
+    ...(dueDate !== undefined && { dueDate }),
+    ...(completedAt !== undefined && { completedAt }),
+    version: { increment: 1 },
+  };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.task.updateMany({
+      where: {
+        id: taskId,
+        organizationId,
+        deletedAt: null,
+        ...(payload.version !== undefined && { version: payload.version }),
+      },
+      data: updateData,
+    });
+
+    if (result.count === 0) {
+      const stillExists = await tx.task.findFirst({
+        where: { id: taskId, organizationId, deletedAt: null },
+        select: { id: true },
+      });
+      if (stillExists) {
+        throw new AppError(
+          httpStatus.CONFLICT,
+          "This task was modified by another teammate. Please refresh and try again.",
+          ERROR_CODES.VERSION_CONFLICT,
+        );
+      }
+      throw notFound();
+    }
+
+    const row = await tx.task.findUnique({
+      where: { id: taskId },
+      select: taskListSelect,
+    });
+    if (!row) throw notFound();
+    return row;
   });
 
   emitToProject(updated.projectId, "task:updated", updated);
@@ -376,9 +408,22 @@ const moveTask = async (
   const moved = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, organizationId, deletedAt: null },
-      select: { id: true, projectId: true, status: true, position: true },
+      select: {
+        id: true,
+        projectId: true,
+        status: true,
+        position: true,
+        version: true,
+      },
     });
     if (!task) throw notFound();
+    if (payload.version !== undefined && task.version !== payload.version) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        "This task was modified by another teammate. Please refresh and try again.",
+        ERROR_CODES.VERSION_CONFLICT,
+      );
+    }
 
     const targetSiblings = await tx.task.findMany({
       where: {
@@ -423,20 +468,39 @@ const moveTask = async (
     }
 
     await Promise.all(
-      orderedTargetIds.map((id, idx) =>
-        tx.task.update({
+      orderedTargetIds.map(async (id, idx) => {
+        if (id === taskId) {
+          const res = await tx.task.updateMany({
+            where: {
+              id: taskId,
+              organizationId,
+              deletedAt: null,
+              ...(payload.version !== undefined && {
+                version: payload.version,
+              }),
+            },
+            data: {
+              status: payload.status,
+              position: idx,
+              completedAt:
+                payload.status === TaskStatus.DONE ? new Date() : null,
+              version: { increment: 1 },
+            },
+          });
+          if (res.count === 0) {
+            throw new AppError(
+              httpStatus.CONFLICT,
+              "This task was modified by another teammate. Please refresh and try again.",
+              ERROR_CODES.VERSION_CONFLICT,
+            );
+          }
+          return;
+        }
+        await tx.task.update({
           where: { id },
-          data:
-            id === taskId
-              ? {
-                  status: payload.status,
-                  position: idx,
-                  completedAt:
-                    payload.status === TaskStatus.DONE ? new Date() : null,
-                }
-              : { position: idx },
-        }),
-      ),
+          data: { position: idx },
+        });
+      }),
     );
 
     return tx.task.findUnique({
