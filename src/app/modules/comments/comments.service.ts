@@ -1,7 +1,7 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
-import { emitToOrg, emitToProject } from "@/app/socket";
+import { emitToOrg, emitToProject, emitToProjectInternal } from "@/app/socket";
 import { NotificationServices } from "../notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
@@ -131,9 +131,15 @@ const createComment = async (
     select: commentSelect,
   });
 
-  emitToOrg(organizationId, "comment:created", created);
-  if (created.projectId) {
-    emitToProject(created.projectId, "comment:created", created);
+  if (created.visibility === CommentVisibility.INTERNAL) {
+    if (created.projectId) {
+      emitToProjectInternal(created.projectId, "comment:created", created);
+    }
+  } else {
+    emitToOrg(organizationId, "comment:created", created);
+    if (created.projectId) {
+      emitToProject(created.projectId, "comment:created", created);
+    }
   }
 
   // Extract @mentions and notify matched active org members (never notify CLIENT users for INTERNAL comments)

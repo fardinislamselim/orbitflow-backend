@@ -226,7 +226,14 @@ export const getMyOrganizations = async (userId: string) => {
 	}));
 };
 
-export const getOrganizationById = async (organizationId: string) => {
+export const getOrganizationById = async (
+	organizationId: string,
+	orgRole?: OrganizationRole,
+) => {
+	const isClient =
+		orgRole === OrganizationRole.CLIENT_APPROVER ||
+		orgRole === OrganizationRole.CLIENT_VIEWER;
+
 	const organization = await prisma.organization.findUnique({
 		where: { id: organizationId },
 		select: {
@@ -244,7 +251,7 @@ export const getOrganizationById = async (organizationId: string) => {
 						select: {
 							id: true,
 							name: true,
-							email: true,
+							...(!isClient && { email: true }),
 							avatar: true,
 						},
 					},

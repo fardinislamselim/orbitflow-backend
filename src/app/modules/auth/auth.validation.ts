@@ -35,6 +35,7 @@ export const verifyEmailSchema = z.object({
   body: z.object({
     email: z.email("Email is not valid"),
     otp: otpSchema,
+    password: z.string("Password is required").min(1, "Password is required"),
   }),
 });
 
@@ -76,6 +77,9 @@ export const resetPasswordSchema = z
   .object({
     body: z.object({
       email: z.email("Email is not valid"),
+      resetToken: z
+        .string("Reset token is required")
+        .min(1, "Reset token is required"),
       password: passwordSchema,
       confirmPassword: z.string("Confirm password is required"),
     }),

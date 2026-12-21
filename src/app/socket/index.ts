@@ -100,11 +100,12 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
           where: {
             organizationId_userId: { organizationId: validOrgId, userId },
           },
-          select: { status: true },
+          select: { status: true, role: true },
         });
-        if (membership?.status === MemberStatus.ACTIVE) {
-          void socket.join(`org:${validOrgId}`);
-        }
+        if (!membership || membership.status !== MemberStatus.ACTIVE) return;
+        if (CLIENT_ROLES.includes(membership.role)) return;
+
+        void socket.join(`org:${validOrgId}`);
       } catch (error) {
         logger.warn("org:join failed", error);
       }
@@ -136,6 +137,7 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
 
         if (socketUser?.role === PlatformRole.SUPER_ADMIN) {
           void socket.join(`project:${validProjectId}`);
+          void socket.join(`project:${validProjectId}:internal`);
           return;
         }
 
@@ -159,6 +161,9 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
         }
 
         void socket.join(`project:${validProjectId}`);
+        if (!CLIENT_ROLES.includes(membership.role)) {
+          void socket.join(`project:${validProjectId}:internal`);
+        }
       } catch (error) {
         logger.warn("project:join failed", error);
       }
@@ -167,6 +172,7 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
     socket.on("project:leave", (projectId: unknown) => {
       if (typeof projectId === "string" && projectId) {
         void socket.leave(`project:${projectId}`);
+        void socket.leave(`project:${projectId}:internal`);
       }
     });
 
@@ -214,4 +220,13 @@ export const emitToProject = (
 ): void => {
   if (!io) return;
   io.to(`project:${projectId}`).emit(event, payload);
+};
+
+export const emitToProjectInternal = (
+  projectId: string,
+  event: string,
+  payload: unknown,
+): void => {
+  if (!io) return;
+  io.to(`project:${projectId}:internal`).emit(event, payload);
 };

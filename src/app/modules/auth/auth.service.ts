@@ -1,8 +1,10 @@
+import crypto from "node:crypto";
 import { OAuth2Client, type TokenPayload } from "google-auth-library";
 import config from "@/app/config";
 import { MESSAGES } from "@/app/constants";
 import { ERROR_CODES } from "@/app/constants/errorCodes";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
+import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
 import redis from "@/app/lib/redis";
 import AppError from "@/app/utils/AppError";
@@ -31,18 +33,23 @@ const googleClient = new OAuth2Client();
 
 // Registration pending data lives in Redis for 10 minutes until the OTP is verified.
 const REGISTRATION_TTL_SECONDS = 600;
+const MAX_OTP_ATTEMPTS = 5;
 const otpKey = (email: string) => `registration:otp:${email}`;
+const otpAttemptsKey = (email: string) => `registration:otp-attempts:${email}`;
 const registrationDataKey = (email: string) => `registrationData:${email}`;
 
 // Password reset flow keys (OTP -> verified session -> password update).
 const RESET_TTL_SECONDS = 300;
 const resetOtpKey = (email: string) => `password-reset:otp:${email}`;
+const resetOtpAttemptsKey = (email: string) =>
+	`password-reset:otp-attempts:${email}`;
 const resetSessionKey = (email: string) => `password-reset:session:${email}`;
 const resetVerifiedKey = (email: string) => `password-reset:verified:${email}`;
 
 const clearResetSession = async (email: string) => {
 	await Promise.all([
 		redis.del(resetOtpKey(email)),
+		redis.del(resetOtpAttemptsKey(email)),
 		redis.del(resetSessionKey(email)),
 		redis.del(resetVerifiedKey(email)),
 	]);
@@ -59,7 +66,11 @@ const register = async (payload: IRegister, avatar?: Buffer) => {
 	});
 
 	if (existingUser) {
-		throw new AppError(409, "Email is already registered");
+		throw new AppError(
+			409,
+			"Email is already registered",
+			ERROR_CODES.DUPLICATE_ENTRY,
+		);
 	}
 
 	// Hash password
@@ -90,6 +101,7 @@ const register = async (payload: IRegister, avatar?: Buffer) => {
 		"EX",
 		REGISTRATION_TTL_SECONDS,
 	);
+	await redis.del(otpAttemptsKey(normalizedEmail));
 
 	await redis.set(
 		registrationDataKey(normalizedEmail),
@@ -110,8 +122,6 @@ const register = async (payload: IRegister, avatar?: Buffer) => {
 
 const verifyEmail = async (payload: IVerifyEmail) => {
 	const normalizedEmail = payload.email.toLowerCase().trim();
-
-	console.log(payload);
 
 	// Read the OTP and pending user data from Redis. Both expire in 10 minutes.
 	const [storedOtpRaw, storedDataRaw] = await Promise.all([
@@ -140,7 +150,34 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 	}
 
 	if (storedOtp !== payload.otp) {
+		const attempts = await redis.incr(otpAttemptsKey(normalizedEmail));
+		if (attempts === 1) {
+			await redis.expire(otpAttemptsKey(normalizedEmail), REGISTRATION_TTL_SECONDS);
+		}
+		if (attempts >= MAX_OTP_ATTEMPTS) {
+			await Promise.all([
+				redis.del(otpKey(normalizedEmail)),
+				redis.del(otpAttemptsKey(normalizedEmail)),
+			]);
+			throw new AppError(
+				429,
+				"Too many failed verification attempts. Please register again.",
+				ERROR_CODES.RATE_LIMIT_EXCEEDED,
+			);
+		}
 		throw new AppError(400, "Invalid verification code.");
+	}
+
+	const isPasswordValid = await comparePassword(
+		payload.password,
+		pendingData.password,
+	);
+	if (!isPasswordValid) {
+		throw new AppError(
+			401,
+			"Invalid credentials for this registration.",
+			ERROR_CODES.INVALID_CREDENTIALS,
+		);
 	}
 
 	// Guard against a race where the account was created by another request.
@@ -149,7 +186,11 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 	});
 
 	if (existingUser) {
-		throw new AppError(409, MESSAGES.AUTH.EMAIL_ALREADY_EXISTS);
+		throw new AppError(
+			409,
+			MESSAGES.AUTH.EMAIL_ALREADY_EXISTS,
+			ERROR_CODES.DUPLICATE_ENTRY,
+		);
 	}
 
 	// Create the user and the credentials auth profile atomically.
@@ -179,15 +220,16 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 	// One-time OTP: clear both keys after the account is created.
 	await Promise.all([
 		redis.del(otpKey(normalizedEmail)),
+		redis.del(otpAttemptsKey(normalizedEmail)),
 		redis.del(registrationDataKey(normalizedEmail)),
 	]);
 
-	await sentEmail(
+	void sentEmail(
 		"verificationSuccessful.ejs",
 		{ username: user.name },
 		user.email,
 		"Email Verification Successful",
-	);
+	).catch((error) => logger.warn("Email failed", error));
 
 	await ActivityLogServices.recordAuthActivity({
 		userId: user.id,
@@ -211,12 +253,14 @@ const buildAuthResult = async (user: {
 	avatar?: string | null;
 	role: PlatformRole;
 	emailVerified: boolean;
+	tokenVersion: number;
 }) => {
 	const jwtPayload: IJwtPayload = {
 		userId: user.id,
 		email: user.email,
 		name: user.name,
 		role: user.role,
+		tokenVersion: user.tokenVersion,
 	};
 
 	const [accessToken, refreshToken] = await Promise.all([
@@ -451,6 +495,14 @@ const googleLogin = async (payload: IGoogleLogin) => {
 	const { email, name, avatar, providerAccountId, emailVerified } =
 		await resolveGoogleProfile(payload);
 
+	if (!emailVerified) {
+		throw new AppError(
+			401,
+			"Google email is not verified",
+			ERROR_CODES.UNAUTHENTICATED,
+		);
+	}
+
 	// 1) If this Google account is already linked, log the user in.
 	const existingGoogleAccount = await prisma.authAccount.findUnique({
 		where: {
@@ -563,7 +615,7 @@ const refreshToken = async (token: string) => {
 		);
 	}
 
-	// Re-read the user so role/name changes are reflected in the new tokens.
+	// Re-read the user so role/name/tokenVersion changes are reflected in the new tokens.
 	const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
 
 	if (!user) {
@@ -574,11 +626,23 @@ const refreshToken = async (token: string) => {
 		);
 	}
 
+	if (
+		typeof decoded.tokenVersion !== "number" ||
+		decoded.tokenVersion !== user.tokenVersion
+	) {
+		throw new AppError(
+			401,
+			"Session ended",
+			ERROR_CODES.UNAUTHENTICATED,
+		);
+	}
+
 	const jwtPayload: IJwtPayload = {
 		userId: user.id,
 		email: user.email,
 		name: user.name,
 		role: user.role,
+		tokenVersion: user.tokenVersion,
 	};
 
 	const [accessToken, newRefreshToken] = await Promise.all([
@@ -615,11 +679,7 @@ const forgotPassword = async (payload: IForgotPassword) => {
 	});
 
 	if (!user) {
-		throw new AppError(
-			404,
-			MESSAGES.AUTH.EMAIL_NOT_FOUND,
-			ERROR_CODES.NOT_FOUND,
-		);
+		return null;
 	}
 
 	const otp = generateOTP();
@@ -627,6 +687,7 @@ const forgotPassword = async (payload: IForgotPassword) => {
 
 	await Promise.all([
 		redis.set(resetOtpKey(email), JSON.stringify(otp), "EX", RESET_TTL_SECONDS),
+		redis.del(resetOtpAttemptsKey(email)),
 		redis.set(
 			resetSessionKey(email),
 			JSON.stringify(session),
@@ -667,10 +728,11 @@ const verifyResetOtp = async (payload: IVerifyResetOtp) => {
 	}
 
 	let storedOtp: string;
+	let session: IResetSession;
 
 	try {
 		storedOtp = JSON.parse(otpRaw) as string;
-		JSON.parse(sessionRaw); // Validate stored session payload too.
+		session = JSON.parse(sessionRaw) as IResetSession;
 	} catch {
 		throw new AppError(
 			400,
@@ -680,6 +742,18 @@ const verifyResetOtp = async (payload: IVerifyResetOtp) => {
 	}
 
 	if (storedOtp !== payload.otp) {
+		const attempts = await redis.incr(resetOtpAttemptsKey(email));
+		if (attempts === 1) {
+			await redis.expire(resetOtpAttemptsKey(email), RESET_TTL_SECONDS);
+		}
+		if (attempts >= MAX_OTP_ATTEMPTS) {
+			await clearResetSession(email);
+			throw new AppError(
+				429,
+				"Too many failed OTP attempts. Please request a new code.",
+				ERROR_CODES.RATE_LIMIT_EXCEEDED,
+			);
+		}
 		throw new AppError(
 			400,
 			MESSAGES.AUTH.INVALID_RESET_OTP,
@@ -687,13 +761,22 @@ const verifyResetOtp = async (payload: IVerifyResetOtp) => {
 		);
 	}
 
-	// OTP is one-time; keep the reset session alive for the password update step.
+	const resetToken = crypto.randomBytes(32).toString("hex");
+	const verifiedSession: IResetSession = { ...session, resetToken };
+
+	// OTP is one-time; keep the reset session alive with a cryptographically random resetToken.
 	await Promise.all([
-		redis.set(resetVerifiedKey(email), sessionRaw, "EX", RESET_TTL_SECONDS),
+		redis.set(
+			resetVerifiedKey(email),
+			JSON.stringify(verifiedSession),
+			"EX",
+			RESET_TTL_SECONDS,
+		),
 		redis.del(resetOtpKey(email)),
+		redis.del(resetOtpAttemptsKey(email)),
 	]);
 
-	return { email, verified: true };
+	return { email, verified: true, resetToken };
 };
 
 const resetPassword = async (payload: IResetPassword) => {
@@ -721,7 +804,20 @@ const resetPassword = async (payload: IResetPassword) => {
 		);
 	}
 
-	if (!session?.userId) {
+	if (!session?.userId || !session.resetToken) {
+		throw new AppError(
+			400,
+			MESSAGES.AUTH.RESET_SESSION_INVALID,
+			ERROR_CODES.BAD_REQUEST,
+		);
+	}
+
+	const expectedBuf = Buffer.from(session.resetToken, "utf8");
+	const providedBuf = Buffer.from(payload.resetToken, "utf8");
+	if (
+		expectedBuf.length !== providedBuf.length ||
+		!crypto.timingSafeEqual(expectedBuf, providedBuf)
+	) {
 		throw new AppError(
 			400,
 			MESSAGES.AUTH.RESET_SESSION_INVALID,
@@ -733,7 +829,10 @@ const resetPassword = async (payload: IResetPassword) => {
 
 	const user = await prisma.user.update({
 		where: { id: session.userId },
-		data: { password: hashedPassword },
+		data: {
+			password: hashedPassword,
+			tokenVersion: { increment: 1 },
+		},
 		select: {
 			id: true,
 			name: true,
@@ -745,12 +844,12 @@ const resetPassword = async (payload: IResetPassword) => {
 	// Invalidate the whole reset session after a successful password change.
 	await clearResetSession(email);
 
-	await sentEmail(
+	void sentEmail(
 		"resetPasswordSuccessful.ejs",
 		{ username: user.name },
 		user.email,
 		"Password Reset Successful",
-	);
+	).catch((error) => logger.warn("Email failed", error));
 
 	await ActivityLogServices.recordAuthActivity({
 		userId: user.id,
@@ -891,15 +990,18 @@ const updatePassword = async (userId: string, payload: IUpdatePassword) => {
 
 	await prisma.user.update({
 		where: { id: user.id },
-		data: { password: hashedPassword },
+		data: {
+			password: hashedPassword,
+			tokenVersion: { increment: 1 },
+		},
 	});
 
-	await sentEmail(
+	void sentEmail(
 		"resetPasswordSuccessful.ejs",
 		{ username: user.name },
 		user.email,
 		"Password Updated Successfully",
-	);
+	).catch((error) => logger.warn("Email failed", error));
 
 	await ActivityLogServices.recordAuthActivity({
 		userId: user.id,
@@ -913,6 +1015,10 @@ const updatePassword = async (userId: string, payload: IUpdatePassword) => {
 // Logout is stateless from the server side: the client clears its auth cookies.
 const logout = async (userId?: string) => {
 	if (userId) {
+		await prisma.user.update({
+			where: { id: userId },
+			data: { tokenVersion: { increment: 1 } },
+		});
 		await ActivityLogServices.recordAuthActivity({
 			userId,
 			action: "AUTH.LOGOUT",

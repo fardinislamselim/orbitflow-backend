@@ -37,6 +37,7 @@ const getMyOrganizations = catchAsync(async (req: Request, res: Response) => {
 const getOrganizationById = catchAsync(async (req: Request, res: Response) => {
 	const organization = await organizationsServices.getOrganizationById(
 		req.organizationId!,
+		req.orgRole,
 	);
 
 	sendResponse(res, {

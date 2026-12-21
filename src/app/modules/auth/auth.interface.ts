@@ -18,6 +18,7 @@ export interface IPendingRegistration {
 export interface IVerifyEmail {
 	email: string;
 	otp: string;
+	password: string;
 }
 
 export interface ILogin {
@@ -31,6 +32,7 @@ export interface IJwtPayload {
 	email: string;
 	name: string;
 	role: PlatformRole;
+	tokenVersion: number;
 }
 
 export interface IForgotPassword {
@@ -44,6 +46,7 @@ export interface IVerifyResetOtp {
 
 export interface IResetPassword {
 	email: string;
+	resetToken: string;
 	password: string;
 	confirmPassword: string;
 }
@@ -52,6 +55,7 @@ export interface IResetPassword {
 export interface IResetSession {
 	userId: string;
 	email: string;
+	resetToken?: string;
 }
 
 export interface IUpdatePassword {
