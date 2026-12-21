@@ -36,6 +36,7 @@ export const UpdateTaskBodyZodSchema = z
 		assigneeId: z.uuid().nullable().optional(),
 		startDate: dateField.nullable().optional(),
 		dueDate: dateField.nullable().optional(),
+		version: z.number().int().min(1).optional(),
 	})
 	.strict();
 
@@ -60,6 +61,7 @@ export const MoveTaskBodyZodSchema = z
 	.object({
 		status: taskStatusEnum,
 		position: z.number().int().min(0),
+		version: z.number().int().min(1).optional(),
 	})
 	.strict();
 

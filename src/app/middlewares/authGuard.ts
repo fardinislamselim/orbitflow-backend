@@ -16,12 +16,13 @@ export type { IRequestUser };
 export const authGuard = (...requiredRoles: PlatformRole[]) => {
 	return catchAsync(
 		async (req: Request, _res: Response, next: NextFunction) => {
+			const cookieToken = req.cookies?.accessToken;
 			const authHeader = req.headers.authorization;
 			const bearerToken =
 				typeof authHeader === "string" && authHeader.startsWith("Bearer ")
 					? authHeader.slice(7).trim()
 					: undefined;
-			const token = bearerToken || req.cookies?.accessToken;
+			const token = cookieToken || bearerToken;
 
 			if (!token || typeof token !== "string") {
 				throw new AppError(

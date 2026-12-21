@@ -12,11 +12,15 @@ import routes from "./app/routes";
 
 const app: Application = express();
 
+const allowedOrigins = Array.from(
+	new Set([config.clientUrl, config.frontendUrl].filter(Boolean)),
+);
+
 // Security headers and credentialed CORS for the frontend client
 app.use(helmet());
 app.use(
 	cors({
-		origin: config.clientUrl,
+		origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
 		credentials: true,
 	}),
 );
