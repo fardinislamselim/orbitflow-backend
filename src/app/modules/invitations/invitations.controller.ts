@@ -64,15 +64,22 @@ const acceptInvitation = catchAsync(async (req: Request, res: Response) => {
 		req.user?.email,
 	);
 
-	setAuthCookie(res, {
-		accessToken: result.accessToken,
-		refreshToken: result.refreshToken,
-	});
+	if ("accessToken" in result) {
+		setAuthCookie(res, {
+			accessToken: result.accessToken,
+			refreshToken: result.refreshToken,
+		});
+	}
+
+	const requiresLogin =
+		"requiresLogin" in result && Boolean(result.requiresLogin);
 
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
-		message: MESSAGES.ORG.INVITE_ACCEPTED,
+		message: requiresLogin
+			? "Invitation accepted. Please sign in to continue."
+			: MESSAGES.ORG.INVITE_ACCEPTED,
 		data: result,
 	});
 });

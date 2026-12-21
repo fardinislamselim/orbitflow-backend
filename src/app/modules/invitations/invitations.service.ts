@@ -404,6 +404,8 @@ const acceptInvitation = async (
       },
     });
 
+    let isNewUser = false;
+
     if (!user) {
       if (!payload.name || !payload.password) {
         throw new AppError(
@@ -413,6 +415,7 @@ const acceptInvitation = async (
         );
       }
 
+      isNewUser = true;
       const hashedPassword = await generateHashPassword(payload.password);
       user = await tx.user.create({
         data: {
@@ -496,11 +499,35 @@ const acceptInvitation = async (
 
     return {
       user,
+      isNewUser,
       role: invitation.role,
       organization: invitation.organization,
       workspace: invitation.workspace,
     };
   });
+
+  await ActivityLogServices.recordActivity({
+    organizationId: result.organization.id,
+    userId: result.user.id,
+    action: "INVITATION.ACCEPTED",
+    entityType: "INVITATION",
+    entityId: result.user.id,
+    description: `${result.user.name} (${result.user.email}) accepted invitation as ${result.role}`,
+    metadata: {
+      email: result.user.email,
+      role: result.role,
+      workspaceId: result.workspace?.id ?? null,
+    },
+  });
+
+  if (!result.isNewUser) {
+    return {
+      requiresLogin: true as const,
+      role: result.role,
+      organization: result.organization,
+      workspace: result.workspace,
+    };
+  }
 
   const jwtPayload = {
     userId: result.user.id,
@@ -521,20 +548,6 @@ const acceptInvitation = async (
       config.jwt.refreshExpiresIn,
     ),
   ]);
-
-  await ActivityLogServices.recordActivity({
-    organizationId: result.organization.id,
-    userId: result.user.id,
-    action: "INVITATION.ACCEPTED",
-    entityType: "INVITATION",
-    entityId: result.user.id,
-    description: `${result.user.name} (${result.user.email}) accepted invitation as ${result.role}`,
-    metadata: {
-      email: result.user.email,
-      role: result.role,
-      workspaceId: result.workspace?.id ?? null,
-    },
-  });
 
   return {
     accessToken,
