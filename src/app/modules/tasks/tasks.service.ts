@@ -10,6 +10,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import {
   MemberStatus,
   type OrganizationRole,
+  ProjectRole,
   TaskStatus,
   WorkspaceType,
 } from "@/generated/prisma/enums";
@@ -160,8 +161,9 @@ const buildTaskVisibilityScope = (user: ITaskUser): Prisma.TaskWhereInput => {
 const assertActiveOrgMember = async (
   organizationId: string,
   userId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
 ) => {
-  const membership = await prisma.organizationMember.findUnique({
+  const membership = await client.organizationMember.findUnique({
     where: { organizationId_userId: { organizationId, userId } },
     select: { status: true },
   });
@@ -173,55 +175,83 @@ const assertActiveOrgMember = async (
   }
 };
 
+const ensureProjectMember = async (
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  projectId: string,
+  userId: string,
+) => {
+  await assertActiveOrgMember(organizationId, userId, tx);
+
+  await tx.projectMember.upsert({
+    where: {
+      project_members_project_user_unique: { projectId, userId },
+    },
+    create: {
+      projectId,
+      userId,
+      role: ProjectRole.MEMBER,
+    },
+    update: {},
+  });
+};
+
 const createTask = async (
   user: ITaskUser,
   organizationId: string,
   payload: ICreateTaskPayload,
 ) => {
-  const project = await prisma.project.findFirst({
-    where: { id: payload.projectId, organizationId, deletedAt: null },
-    select: { id: true },
-  });
-  if (!project) throw notFound();
-
-  if (payload.assigneeId) {
-    await assertActiveOrgMember(organizationId, payload.assigneeId);
-  }
-
   const startDate = toDate(payload.startDate);
   const dueDate = toDate(payload.dueDate);
   assertDateOrder(startDate, dueDate);
 
-  const position =
-    payload.position ??
-    ((
-      await prisma.task.aggregate({
-        where: {
-          projectId: payload.projectId,
-          organizationId,
-          status: payload.status,
-          deletedAt: null,
-        },
-        _max: { position: true },
-      })
-    )._max.position ?? -1) + 1;
+  const created = await prisma.$transaction(async (tx) => {
+    const project = await tx.project.findFirst({
+      where: { id: payload.projectId, organizationId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!project) throw notFound();
 
-  const created = await prisma.task.create({
-    data: {
-      organizationId,
-      projectId: payload.projectId,
-      title: payload.title,
-      description: payload.description,
-      status: payload.status,
-      priority: payload.priority,
-      assigneeId: payload.assigneeId,
-      createdBy: user.id,
-      startDate,
-      dueDate,
-      completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
-      position,
-    },
-    select: taskListSelect,
+    if (payload.assigneeId) {
+      await ensureProjectMember(
+        tx,
+        organizationId,
+        payload.projectId,
+        payload.assigneeId,
+      );
+    }
+
+    const position =
+      payload.position ??
+      ((
+        await tx.task.aggregate({
+          where: {
+            projectId: payload.projectId,
+            organizationId,
+            status: payload.status,
+            deletedAt: null,
+          },
+          _max: { position: true },
+        })
+      )._max.position ?? -1) + 1;
+
+    return tx.task.create({
+      data: {
+        organizationId,
+        projectId: payload.projectId,
+        title: payload.title,
+        description: payload.description,
+        status: payload.status,
+        priority: payload.priority,
+        assigneeId: payload.assigneeId,
+        createdBy: user.id,
+        startDate,
+        dueDate,
+        completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
+        position,
+      },
+      select: taskListSelect,
+    });
   });
 
   emitToProject(created.projectId, "task:created", created);
@@ -362,10 +392,6 @@ const updateTask = async (
   });
   if (!existing) throw notFound();
 
-  if (payload.assigneeId) {
-    await assertActiveOrgMember(organizationId, payload.assigneeId);
-  }
-
   const startDate = toDate(payload.startDate);
   const dueDate = toDate(payload.dueDate);
   assertDateOrder(
@@ -395,6 +421,15 @@ const updateTask = async (
   };
 
   const updated = await prisma.$transaction(async (tx) => {
+    if (payload.assigneeId) {
+      await ensureProjectMember(
+        tx,
+        organizationId,
+        existing.projectId,
+        payload.assigneeId,
+      );
+    }
+
     const result = await tx.task.updateMany({
       where: {
         id: taskId,
