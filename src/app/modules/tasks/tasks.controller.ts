@@ -78,6 +78,7 @@ const updateTask = catchAsync(async (req: Request, res: Response) => {
 		req.params.taskId as string,
 		UpdateTaskBodyZodSchema.parse(req.body),
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -94,6 +95,7 @@ const deleteTask = catchAsync(async (req: Request, res: Response) => {
 		organizationId,
 		req.params.taskId as string,
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -111,6 +113,7 @@ const moveTask = catchAsync(async (req: Request, res: Response) => {
 		req.params.taskId as string,
 		MoveTaskBodyZodSchema.parse(req.body),
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -128,6 +131,7 @@ const createSubtask = catchAsync(async (req: Request, res: Response) => {
 		req.params.taskId as string,
 		CreateSubtaskBodyZodSchema.parse(req.body),
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -146,6 +150,7 @@ const updateSubtask = catchAsync(async (req: Request, res: Response) => {
 		req.params.subtaskId as string,
 		UpdateSubtaskBodyZodSchema.parse(req.body),
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -163,6 +168,7 @@ const toggleSubtask = catchAsync(async (req: Request, res: Response) => {
 		req.params.taskId as string,
 		req.params.subtaskId as string,
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {
@@ -180,6 +186,7 @@ const deleteSubtask = catchAsync(async (req: Request, res: Response) => {
 		req.params.taskId as string,
 		req.params.subtaskId as string,
 		user.id,
+		user,
 	);
 
 	sendResponse(res, {

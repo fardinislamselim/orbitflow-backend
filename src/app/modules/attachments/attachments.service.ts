@@ -91,7 +91,14 @@ const assertTargetAccessible = async (
 				id: commentId,
 				organizationId,
 				deletedAt: null,
-				...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
+				...(isClient && {
+					visibility: CommentVisibility.CLIENT_VISIBLE,
+					project: {
+						deletedAt: null,
+						workspace: { type: WorkspaceType.CLIENT },
+						members: { some: { userId: user.id } },
+					},
+				}),
 			},
 			select: { id: true },
 		});

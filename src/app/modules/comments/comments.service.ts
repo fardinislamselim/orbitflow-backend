@@ -53,6 +53,7 @@ const assertTargetExists = async (
   projectId?: string,
 ) => {
   const isClient = CLIENT_ORG_ROLES.includes(user.role);
+  const isMember = user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER";
 
   if (taskId) {
     const task = await prisma.task.findFirst({
@@ -66,12 +67,18 @@ const assertTargetExists = async (
             workspace: { type: WorkspaceType.CLIENT },
             members: { some: { userId: user.id } },
           }),
+          ...(isMember && {
+            members: { some: { userId: user.id } },
+          }),
         },
       },
       select: { id: true, projectId: true },
     });
     if (!task) throw notFound();
-    return { projectId: projectId ?? task.projectId };
+    if (projectId && projectId !== task.projectId) {
+      throw notFound();
+    }
+    return { projectId: task.projectId };
   }
 
   if (projectId) {
@@ -82,6 +89,9 @@ const assertTargetExists = async (
         deletedAt: null,
         ...(isClient && {
           workspace: { type: WorkspaceType.CLIENT },
+          members: { some: { userId: user.id } },
+        }),
+        ...(isMember && {
           members: { some: { userId: user.id } },
         }),
       },
@@ -111,8 +121,16 @@ const createComment = async (
     : payload.visibility;
 
   if (payload.parentId) {
+    const isClient = CLIENT_ORG_ROLES.includes(user.role);
     const parent = await prisma.comment.findFirst({
-      where: { id: payload.parentId, organizationId, deletedAt: null },
+      where: {
+        id: payload.parentId,
+        organizationId,
+        deletedAt: null,
+        projectId: projectId ?? null,
+        taskId: payload.taskId ?? null,
+        ...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
+      },
       select: { id: true },
     });
     if (!parent) throw notFound();

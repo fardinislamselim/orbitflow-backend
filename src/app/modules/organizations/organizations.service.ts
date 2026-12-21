@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { getIO } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import {
 	deletePreviousImage,
@@ -497,9 +498,21 @@ export const removeOrganizationMember = async (
 			}
 		}
 
-		// Clean up workspace memberships in this organization alongside org removal
+		// Clean up workspace, project memberships, and task assignments in this organization
 		await tx.workspaceMember.deleteMany({
 			where: { organizationId, userId: targetUserId },
+		});
+
+		await tx.projectMember.deleteMany({
+			where: {
+				userId: targetUserId,
+				project: { organizationId },
+			},
+		});
+
+		await tx.task.updateMany({
+			where: { organizationId, assigneeId: targetUserId },
+			data: { assigneeId: null },
 		});
 
 		const membership = await tx.organizationMember.delete({
@@ -524,6 +537,12 @@ export const removeOrganizationMember = async (
 			targetUser: targetMember.user,
 		};
 	});
+
+	try {
+		getIO().in(`user:${targetUserId}`).disconnectSockets();
+	} catch {
+		// Socket.IO may not be initialized in standalone test runs
+	}
 
 	await sendEmailSafely(
 		"organizationMemberRemoved.ejs",

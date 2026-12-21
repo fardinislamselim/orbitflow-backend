@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { MESSAGES } from "@/app/constants";
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
+import { OrganizationRole } from "@/generated/prisma/enums";
 import { ColumnServices } from "./column.service";
 import {
 	CreateColumnBodyZodSchema,
@@ -10,10 +11,16 @@ import {
 	UpdateColumnBodyZodSchema,
 } from "./column.validation";
 
+const getUser = (req: Request) => ({
+	id: req.user!.id,
+	role: req.orgRole ?? OrganizationRole.ORG_ADMIN,
+});
+
 const getColumns = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.getColumns(
 		req.organizationId!,
 		req.params.projectId as string,
+		getUser(req),
 	);
 
 	sendResponse(res, {
@@ -29,6 +36,7 @@ const createColumn = catchAsync(async (req: Request, res: Response) => {
 		req.organizationId!,
 		req.params.projectId as string,
 		CreateColumnBodyZodSchema.parse(req.body),
+		getUser(req),
 	);
 
 	sendResponse(res, {
@@ -44,6 +52,7 @@ const updateColumn = catchAsync(async (req: Request, res: Response) => {
 		req.organizationId!,
 		req.params.columnId as string,
 		UpdateColumnBodyZodSchema.parse(req.body),
+		getUser(req),
 	);
 
 	sendResponse(res, {
@@ -59,6 +68,7 @@ const reorderColumns = catchAsync(async (req: Request, res: Response) => {
 		req.organizationId!,
 		req.params.projectId as string,
 		ReorderColumnsBodyZodSchema.parse(req.body),
+		getUser(req),
 	);
 
 	sendResponse(res, {
@@ -73,6 +83,7 @@ const deleteColumn = catchAsync(async (req: Request, res: Response) => {
 	const result = await ColumnServices.deleteColumn(
 		req.organizationId!,
 		req.params.columnId as string,
+		getUser(req),
 	);
 
 	sendResponse(res, {

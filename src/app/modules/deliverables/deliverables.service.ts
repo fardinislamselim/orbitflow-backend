@@ -112,7 +112,7 @@ const buildVisibilityScope = (
       },
     };
   }
-  if (user.role === "TEAM_MEMBER") {
+  if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
     return {
       project: {
         deletedAt: null,

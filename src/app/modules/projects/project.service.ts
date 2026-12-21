@@ -123,7 +123,7 @@ const buildVisibilityScope = (user: IAuthUser): Prisma.ProjectWhereInput => {
 			members: { some: { userId: user.id } },
 		};
 	}
-	if (user.role === "TEAM_MEMBER") {
+	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
 		return {
 			members: { some: { userId: user.id } },
 		};

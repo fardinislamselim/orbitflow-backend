@@ -257,6 +257,38 @@ export const updateWorkspace = async (
 	const effectiveType = input.type ?? workspace.type;
 
 	if (
+		workspace.type === WorkspaceType.CLIENT &&
+		effectiveType === WorkspaceType.INTERNAL
+	) {
+		const clientMembersCount = await prisma.workspaceMember.count({
+			where: {
+				workspaceId,
+				user: {
+					organizationMembers: {
+						some: {
+							organizationId,
+							role: {
+								in: [
+									OrganizationRole.CLIENT_APPROVER,
+									OrganizationRole.CLIENT_VIEWER,
+								],
+							},
+						},
+					},
+				},
+			},
+		});
+
+		if (clientMembersCount > 0) {
+			throw new AppError(
+				httpStatus.CONFLICT,
+				"Remove client members before converting this workspace to INTERNAL.",
+				ERROR_CODES.FORBIDDEN,
+			);
+		}
+	}
+
+	if (
 		input.monthlyRetainerHours !== undefined &&
 		input.monthlyRetainerHours !== null &&
 		effectiveType !== WorkspaceType.CLIENT

@@ -4,7 +4,11 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
-import { TaskStatus } from "@/generated/prisma/enums";
+import {
+	type OrganizationRole,
+	TaskStatus,
+	WorkspaceType,
+} from "@/generated/prisma/enums";
 import type {
 	ICreateColumnPayload,
 	IDefaultColumn,
@@ -12,6 +16,34 @@ import type {
 	IStoredColumn,
 	IUpdateColumnPayload,
 } from "./column.interface";
+
+interface IColumnUser {
+	id: string;
+	role: OrganizationRole;
+}
+
+const CLIENT_ORG_ROLES: OrganizationRole[] = [
+	"CLIENT_APPROVER",
+	"CLIENT_VIEWER",
+];
+
+const buildProjectVisibilityScope = (
+	user?: IColumnUser,
+): Prisma.ProjectWhereInput => {
+	if (!user) return {};
+	if (CLIENT_ORG_ROLES.includes(user.role)) {
+		return {
+			workspace: { type: WorkspaceType.CLIENT },
+			members: { some: { userId: user.id } },
+		};
+	}
+	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
+		return {
+			members: { some: { userId: user.id } },
+		};
+	}
+	return {};
+};
 
 // 6 standard Kanban columns aligned with TaskStatus enum
 const DEFAULT_COLUMNS: IDefaultColumn[] = [
@@ -114,9 +146,15 @@ const saveProjectColumnsToSettings = async (
 const findActiveProjectWithWorkspace = (
 	organizationId: string,
 	projectId: string,
+	user?: IColumnUser,
 ) =>
 	prisma.project.findFirst({
-		where: { id: projectId, organizationId, deletedAt: null },
+		where: {
+			id: projectId,
+			organizationId,
+			deletedAt: null,
+			...buildProjectVisibilityScope(user),
+		},
 		select: {
 			id: true,
 			workspaceId: true,
@@ -161,10 +199,15 @@ const createDefaultColumns = async (
 	return columns;
 };
 
-const getColumns = async (organizationId: string, projectId: string) => {
+const getColumns = async (
+	organizationId: string,
+	projectId: string,
+	user?: IColumnUser,
+) => {
 	const project = await findActiveProjectWithWorkspace(
 		organizationId,
 		projectId,
+		user,
 	);
 	if (!project) throw notFound();
 
@@ -192,10 +235,16 @@ const createColumn = async (
 	organizationId: string,
 	projectId: string,
 	payload: ICreateColumnPayload,
+	user?: IColumnUser,
 ) => {
 	return prisma.$transaction(async (tx) => {
 		const project = await tx.project.findFirst({
-			where: { id: projectId, organizationId, deletedAt: null },
+			where: {
+				id: projectId,
+				organizationId,
+				deletedAt: null,
+				...buildProjectVisibilityScope(user),
+			},
 			select: {
 				id: true,
 				workspaceId: true,
@@ -260,6 +309,7 @@ const updateColumn = async (
 	organizationId: string,
 	columnId: string,
 	payload: IUpdateColumnPayload,
+	_user?: IColumnUser,
 ) => {
 	if (!Object.keys(payload).length) {
 		throw invalidField("body", "provide at least one field to update");
@@ -335,10 +385,16 @@ const reorderColumns = async (
 	organizationId: string,
 	projectId: string,
 	payload: IReorderColumnsPayload,
+	user?: IColumnUser,
 ) => {
 	return prisma.$transaction(async (tx) => {
 		const project = await tx.project.findFirst({
-			where: { id: projectId, organizationId, deletedAt: null },
+			where: {
+				id: projectId,
+				organizationId,
+				deletedAt: null,
+				...buildProjectVisibilityScope(user),
+			},
 			select: {
 				id: true,
 				workspaceId: true,
@@ -382,7 +438,11 @@ const reorderColumns = async (
 	});
 };
 
-const deleteColumn = async (organizationId: string, columnId: string) => {
+const deleteColumn = async (
+	organizationId: string,
+	columnId: string,
+	_user?: IColumnUser,
+) => {
 	return prisma.$transaction(async (tx) => {
 		const workspaces = await tx.workspace.findMany({
 			where: { organizationId },
