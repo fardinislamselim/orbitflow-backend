@@ -1,0 +1,877 @@
+{
+	"info": {
+		"name": "sakebul - OrbitFlow Time Tracking & Team Capacity (Dev 3)",
+		"description": "Dev 3 (branch sakebul). Matches docs/sakebul/sakebul-time-entries-swagger.yaml.\n\nOnly the time-entries endpoints: timer, manual time log, task/project totals, retainer burn-rate and the weekly team capacity heatmap.\n\n1. Set baseUrl, accessToken (a logged-in user's access token), organizationId, workspaceId, projectId and taskId (a task of that project).\n2. Run the folders in order. Entry ids are saved for the next requests; manual log times are set to 2 hours ago by a pre-request script.\n3. tzOffsetMinutes is 360 for Dhaka (UTC+6). month is YYYY-MM, weekStart is a Monday (YYYY-MM-DD).\n\nNote: the router must be mounted in src/app/routes/index.ts ({ path: \"/time-entries\", route: TimeEntryRoutes }) and the add_time_entries migration must be applied, or the server answers 404 / 500.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{accessToken}}",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:5000/api/v1"
+		},
+		{
+			"key": "accessToken",
+			"value": ""
+		},
+		{
+			"key": "organizationId",
+			"value": ""
+		},
+		{
+			"key": "workspaceId",
+			"value": ""
+		},
+		{
+			"key": "projectId",
+			"value": ""
+		},
+		{
+			"key": "taskId",
+			"value": ""
+		},
+		{
+			"key": "tzOffsetMinutes",
+			"value": "360"
+		},
+		{
+			"key": "month",
+			"value": "2026-12"
+		},
+		{
+			"key": "weekStart",
+			"value": "2026-12-14"
+		},
+		{
+			"key": "timerEntryId",
+			"value": ""
+		},
+		{
+			"key": "entryId",
+			"value": ""
+		},
+		{
+			"key": "secondEntryId",
+			"value": ""
+		},
+		{
+			"key": "manualStartedAt",
+			"value": ""
+		},
+		{
+			"key": "manualEndedAt",
+			"value": ""
+		}
+	],
+	"item": [
+		{
+			"name": "1. Timer",
+			"item": [
+				{
+					"name": "Current timer (null when none)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/current",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "current"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Start timer",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/start",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "start"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"taskId\": \"{{taskId}}\",\n  \"description\": \"API endpoints\",\n  \"isBillable\": true\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"timerEntryId\", pm.response.json().data.id);",
+									"pm.test(\"timer is running\", () => pm.expect(pm.response.json().data.isRunning).to.eql(true));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Start again -> 409 (one timer per user)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/start",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "start"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"taskId\": \"{{taskId}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+									"pm.test(\"DUPLICATE_ENTRY\", () => pm.expect(pm.response.json().error.code).to.eql(\"DUPLICATE_ENTRY\"));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Current timer (running)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/current",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "current"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"same entry\", () => pm.expect(pm.response.json().data.id).to.eql(pm.collectionVariables.get(\"timerEntryId\")));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Stop timer",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/stop",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "stop"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"description\": \"Finished the endpoints\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"stopped\", () => pm.expect(pm.response.json().data.endedAt).to.not.eql(null));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Stop again -> 404 (no running timer)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/timer/stop",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "timer", "stop"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "2. Time Entries",
+			"item": [
+				{
+					"name": "Log time manually (start + minutes)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"taskId\": \"{{taskId}}\",\n  \"startedAt\": \"{{manualStartedAt}}\",\n  \"durationMinutes\": 60,\n  \"description\": \"Pricing API review\",\n  \"isBillable\": true\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// 2 hours ago, so the entry is never in the future",
+									"pm.collectionVariables.set(\"manualStartedAt\", new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());",
+									"pm.collectionVariables.set(\"manualEndedAt\", new Date(Date.now() - 30 * 60 * 1000).toISOString());"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"entryId\", pm.response.json().data.id);",
+									"pm.test(\"3600 seconds, manual\", () => { const d = pm.response.json().data; pm.expect(d.durationSeconds).to.eql(3600); pm.expect(d.isManual).to.eql(true); });"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Log time manually (start + end)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"taskId\": \"{{taskId}}\",\n  \"startedAt\": \"{{manualStartedAt}}\",\n  \"endedAt\": \"{{manualEndedAt}}\",\n  \"isBillable\": false\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// 2 hours ago, so the entry is never in the future",
+									"pm.collectionVariables.set(\"manualStartedAt\", new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());",
+									"pm.collectionVariables.set(\"manualEndedAt\", new Date(Date.now() - 30 * 60 * 1000).toISOString());"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"secondEntryId\", pm.response.json().data.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Both endedAt and durationMinutes -> 400",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"taskId\": \"{{taskId}}\",\n  \"startedAt\": \"{{manualStartedAt}}\",\n  \"endedAt\": \"{{manualEndedAt}}\",\n  \"durationMinutes\": 30\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// 2 hours ago, so the entry is never in the future",
+									"pm.collectionVariables.set(\"manualStartedAt\", new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());",
+									"pm.collectionVariables.set(\"manualEndedAt\", new Date(Date.now() - 30 * 60 * 1000).toISOString());"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List entries",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries?page=1&limit=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries"],
+							"query": [
+								{
+									"key": "page",
+									"value": "1"
+								},
+								{
+									"key": "limit",
+									"value": "20"
+								},
+								{
+									"key": "taskId",
+									"value": "{{taskId}}",
+									"disabled": true
+								},
+								{
+									"key": "projectId",
+									"value": "{{projectId}}",
+									"disabled": true
+								},
+								{
+									"key": "userId",
+									"value": "",
+									"disabled": true
+								},
+								{
+									"key": "from",
+									"value": "2026-12-14T00:00:00+06:00",
+									"disabled": true
+								},
+								{
+									"key": "to",
+									"value": "2026-12-21T00:00:00+06:00",
+									"disabled": true
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"has meta\", () => pm.expect(pm.response.json().meta).to.have.property(\"total\"));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List entries of the task",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries?taskId={{taskId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries"],
+							"query": [
+								{
+									"key": "taskId",
+									"value": "{{taskId}}"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Edit entry",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/{{entryId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "{{entryId}}"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"description\": \"Pricing API review (edited)\",\n  \"isBillable\": false\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"not billable\", () => pm.expect(pm.response.json().data.isBillable).to.eql(false));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Delete entry",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/{{secondEntryId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "{{secondEntryId}}"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "3. Summaries",
+			"item": [
+				{
+					"name": "Task summary",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/tasks/{{taskId}}/summary",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "tasks", "{{taskId}}", "summary"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Project summary",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/projects/{{projectId}}/summary",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "projects", "{{projectId}}", "summary"],
+							"query": [
+								{
+									"key": "from",
+									"value": "2026-12-01T00:00:00+06:00",
+									"disabled": true
+								},
+								{
+									"key": "to",
+									"value": "2027-01-01T00:00:00+06:00",
+									"disabled": true
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "4. Burn Rate",
+			"item": [
+				{
+					"name": "Workspace burn-rate (ORG_ADMIN, PROJECT_MANAGER)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/workspaces/{{workspaceId}}/burn-rate?month={{month}}&tzOffsetMinutes={{tzOffsetMinutes}}",
+							"host": ["{{baseUrl}}"],
+							"path": [
+								"time-entries",
+								"workspaces",
+								"{{workspaceId}}",
+								"burn-rate"
+							],
+							"query": [
+								{
+									"key": "month",
+									"value": "{{month}}"
+								},
+								{
+									"key": "tzOffsetMinutes",
+									"value": "{{tzOffsetMinutes}}"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"has status\", () => pm.expect([\"NO_RETAINER\",\"ON_TRACK\",\"AT_RISK\",\"OVER_BUDGET\"]).to.include(pm.response.json().data.status));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "5. Capacity",
+			"item": [
+				{
+					"name": "Team capacity, this week",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/capacity?tzOffsetMinutes={{tzOffsetMinutes}}&capacityHoursPerDay=8",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "capacity"],
+							"query": [
+								{
+									"key": "tzOffsetMinutes",
+									"value": "{{tzOffsetMinutes}}"
+								},
+								{
+									"key": "capacityHoursPerDay",
+									"value": "8"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"7 days\", () => pm.expect(pm.response.json().data.days.length).to.eql(7));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Team capacity, chosen week and workspace",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/time-entries/capacity?weekStart={{weekStart}}&workspaceId={{workspaceId}}&capacityHoursPerDay=8&tzOffsetMinutes={{tzOffsetMinutes}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["time-entries", "capacity"],
+							"query": [
+								{
+									"key": "weekStart",
+									"value": "{{weekStart}}"
+								},
+								{
+									"key": "workspaceId",
+									"value": "{{workspaceId}}"
+								},
+								{
+									"key": "capacityHoursPerDay",
+									"value": "8"
+								},
+								{
+									"key": "tzOffsetMinutes",
+									"value": "{{tzOffsetMinutes}}"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		}
+	]
+}
