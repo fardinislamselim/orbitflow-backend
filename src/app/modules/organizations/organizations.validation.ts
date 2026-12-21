@@ -20,12 +20,9 @@ export const createOrganizationBodySchema = z.object({
 
 export const updateOrganizationBodySchema = createOrganizationBodySchema
 	.extend({
-		isArchived: z.boolean().optional(),
+		isArchived: z.union([z.boolean(), z.stringbool()]).optional(),
 	})
-	.partial()
-	.refine((value) => Object.keys(value).length > 0, {
-		message: "At least one organization field must be provided.",
-	});
+	.partial();
 
 export const organizationParamsSchema = z.object({
 	orgId: z.string().uuid(),

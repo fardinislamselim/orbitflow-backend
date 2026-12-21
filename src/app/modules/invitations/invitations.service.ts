@@ -452,6 +452,29 @@ const acceptInvitation = async (
       select: { id: true, status: true },
     });
 
+    if (!existingOrgMember || existingOrgMember.status !== MemberStatus.ACTIVE) {
+      const [subscription, activeMemberCount] = await Promise.all([
+        tx.subscription.findUnique({
+          where: { organizationId: invitation.organizationId },
+          select: { memberLimit: true },
+        }),
+        tx.organizationMember.count({
+          where: {
+            organizationId: invitation.organizationId,
+            status: MemberStatus.ACTIVE,
+          },
+        }),
+      ]);
+
+      if (activeMemberCount >= (subscription?.memberLimit ?? 5)) {
+        throw new AppError(
+          httpStatus.FORBIDDEN,
+          "Member limit reached",
+          ERROR_CODES.PLAN_QUOTA_EXCEEDED,
+        );
+      }
+    }
+
     if (existingOrgMember) {
       await tx.organizationMember.update({
         where: { id: existingOrgMember.id },

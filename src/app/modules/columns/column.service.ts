@@ -248,13 +248,19 @@ const createColumn = async (
 			select: {
 				id: true,
 				workspaceId: true,
-				workspace: { select: { settings: true } },
 			},
 		});
 		if (!project) throw notFound();
 
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${project.workspaceId}::uuid FOR UPDATE`;
+		const workspace = await tx.workspace.findUnique({
+			where: { id: project.workspaceId },
+			select: { settings: true },
+		});
+		const workspaceSettings = workspace?.settings ?? {};
+
 		const columns = getProjectColumnsFromSettings(
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 		);
 
@@ -296,7 +302,7 @@ const createColumn = async (
 		await saveProjectColumnsToSettings(
 			tx,
 			project.workspaceId,
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 			updated,
 		);
@@ -316,6 +322,7 @@ const updateColumn = async (
 	}
 
 	return prisma.$transaction(async (tx) => {
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE organization_id = ${organizationId}::uuid FOR UPDATE`;
 		const workspaces = await tx.workspace.findMany({
 			where: { organizationId },
 			select: { id: true, settings: true },
@@ -398,13 +405,19 @@ const reorderColumns = async (
 			select: {
 				id: true,
 				workspaceId: true,
-				workspace: { select: { settings: true } },
 			},
 		});
 		if (!project) throw notFound();
 
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${project.workspaceId}::uuid FOR UPDATE`;
+		const workspace = await tx.workspace.findUnique({
+			where: { id: project.workspaceId },
+			select: { settings: true },
+		});
+		const workspaceSettings = workspace?.settings ?? {};
+
 		const current = getProjectColumnsFromSettings(
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 		);
 		const currentMap = new Map(current.map((c) => [c.id, c]));
@@ -429,7 +442,7 @@ const reorderColumns = async (
 		await saveProjectColumnsToSettings(
 			tx,
 			project.workspaceId,
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 			reordered,
 		);
@@ -444,6 +457,7 @@ const deleteColumn = async (
 	_user?: IColumnUser,
 ) => {
 	return prisma.$transaction(async (tx) => {
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE organization_id = ${organizationId}::uuid FOR UPDATE`;
 		const workspaces = await tx.workspace.findMany({
 			where: { organizationId },
 			select: { id: true, settings: true },

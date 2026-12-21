@@ -413,6 +413,14 @@ const reviewDeliverable = async (
       : deliverable.versions[0];
     if (!targetVersion) throw notFound();
 
+    if (targetVersion.id !== deliverable.versions[0].id) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        "Review the latest version",
+        ERROR_CODES.INVALID_STATUS_TRANSITION,
+      );
+    }
+
     const existingApproval = await tx.approval.findFirst({
       where: { versionId: targetVersion.id },
       select: { id: true },

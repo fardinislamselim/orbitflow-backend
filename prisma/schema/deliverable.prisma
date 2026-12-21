@@ -51,6 +51,7 @@ model Approval {
   reviewer    User               @relation("ApprovalReviewedBy", fields: [reviewedBy], references: [id], onDelete: Restrict)
   version     DeliverableVersion @relation(fields: [versionId, deliverableId], references: [id, deliverableId], onDelete: Cascade)
 
+  @@unique([versionId], name: "approvals_version_id_unique", map: "approvals_version_id_unique")
   @@index([deliverableId], map: "approvals_deliverable_id_idx")
   @@index([versionId], map: "approvals_version_id_idx")
   @@map("approvals")

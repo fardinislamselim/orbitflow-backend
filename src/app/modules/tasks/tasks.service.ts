@@ -666,8 +666,10 @@ const moveTask = async (
             data: {
               status: payload.status,
               position: idx,
-              completedAt:
-                payload.status === TaskStatus.DONE ? new Date() : null,
+              ...(task.status !== payload.status && {
+                completedAt:
+                  payload.status === TaskStatus.DONE ? new Date() : null,
+              }),
               version: { increment: 1 },
             },
           });
