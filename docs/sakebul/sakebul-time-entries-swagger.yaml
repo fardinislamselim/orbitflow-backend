@@ -26,7 +26,7 @@ info:
 
     Setup the merger must do first:
     - mount the router in `src/app/routes/index.ts`: `{ path: "/time-entries", route: TimeEntryRoutes }`
-    - run the migration `20261220090000_add_time_entries` (table `time_entries`) and `prisma generate`
+    - run the migration `20261221090000_add_time_entries` (table `time_entries`) and `prisma generate`
 servers:
   - url: http://localhost:5000/api/v1
     description: Local Docker
