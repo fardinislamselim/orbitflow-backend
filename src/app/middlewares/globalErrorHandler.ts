@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler } from "express";
 import status from "http-status";
 import jwt from "jsonwebtoken";
+import multer from "multer";
 import { ZodError } from "zod";
 import { Prisma } from "../../generated/prisma/client";
 import config from "../config";
@@ -73,7 +74,14 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
 	let message: string = MESSAGES.COMMON.SERVER_ERROR;
 	let details: unknown;
 
-	if (err instanceof ZodError) {
+	if (err instanceof multer.MulterError) {
+		statusCode = status.BAD_REQUEST;
+		code =
+			err.code === "LIMIT_FILE_SIZE"
+				? ERROR_CODES.FILE_TOO_LARGE
+				: ERROR_CODES.BAD_REQUEST;
+		message = err.message;
+	} else if (err instanceof ZodError) {
 		const formatted = handleZodError(err);
 		statusCode = formatted.statusCode;
 		code = formatted.code;

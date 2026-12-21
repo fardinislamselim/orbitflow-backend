@@ -5,9 +5,13 @@ import { enqueueEmail } from "@/app/workers/email.worker";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   AutomationRunStatus,
+  MemberStatus,
   TaskPriority,
   TaskStatus,
 } from "@/generated/prisma/enums";
+
+const esc = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { NotificationServices } from "../notifications/notifications.service";
 
 export type AutomationTriggerEvent =
@@ -84,6 +88,17 @@ async function executeAction(
       if (input.entityType !== "TASK" || typeof params.userId !== "string") {
         return { skipped: true, reason: "Invalid target or userId" };
       }
+      const member = await prisma.organizationMember.findFirst({
+        where: {
+          organizationId: input.organizationId,
+          userId: params.userId,
+          status: MemberStatus.ACTIVE,
+        },
+        select: { id: true },
+      });
+      if (!member) {
+        return { skipped: true, reason: "Not a member" };
+      }
       await prisma.task.updateMany({
         where: {
           id: input.entityId,
@@ -140,11 +155,26 @@ async function executeAction(
     }
 
     case "SEND_NOTIFICATION": {
-      const recipientIds = Array.isArray(params.recipientIds)
+      const rawRecipientIds = Array.isArray(params.recipientIds)
         ? params.recipientIds.filter((id): id is string => typeof id === "string")
         : typeof input.entityData.assigneeId === "string"
           ? [input.entityData.assigneeId]
           : [];
+      const activeMembers =
+        rawRecipientIds.length > 0
+          ? await prisma.organizationMember.findMany({
+              where: {
+                organizationId: input.organizationId,
+                userId: { in: rawRecipientIds },
+                status: MemberStatus.ACTIVE,
+              },
+              select: { userId: true },
+            })
+          : [];
+      const recipientIds = activeMembers.map((m) => m.userId);
+      if (recipientIds.length === 0) {
+        return { skipped: true, reason: "Not a member" };
+      }
       const title =
         typeof params.title === "string"
           ? params.title
@@ -168,8 +198,19 @@ async function executeAction(
     }
 
     case "SEND_EMAIL": {
-      const to = typeof params.to === "string" ? params.to : "";
+      const to = typeof params.to === "string" ? params.to.toLowerCase().trim() : "";
       if (!to) return { skipped: true, reason: "Missing recipient email" };
+      const orgMember = await prisma.organizationMember.findFirst({
+        where: {
+          organizationId: input.organizationId,
+          status: MemberStatus.ACTIVE,
+          user: { email: to },
+        },
+        select: { id: true },
+      });
+      if (!orgMember) {
+        return { skipped: true, reason: "Not a member" };
+      }
       const subject =
         typeof params.subject === "string"
           ? params.subject
@@ -182,7 +223,7 @@ async function executeAction(
         to,
         subject,
         text,
-        html: typeof params.html === "string" ? params.html : `<p>${text}</p>`,
+        html: `<p>${esc(text)}</p>`,
       });
       return { action: action.type, to };
     }

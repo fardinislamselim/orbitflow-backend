@@ -5,6 +5,7 @@ import prisma from "@/app/lib/prisma";
 import AppError from "@/app/utils/AppError";
 import {
 	deletePreviousImage,
+	resolveCloudinaryResourceType,
 	uploadCloudinary,
 } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
@@ -201,7 +202,13 @@ const deleteAttachment = async (
 ) => {
 	const attachment = await prisma.attachment.findFirst({
 		where: { id: attachmentId, organizationId },
-		select: { id: true, uploadedBy: true, publicId: true },
+		select: {
+			id: true,
+			uploadedBy: true,
+			publicId: true,
+			mimeType: true,
+			fileUrl: true,
+		},
 	});
 	if (!attachment) throw notFound();
 
@@ -218,7 +225,11 @@ const deleteAttachment = async (
 
 	if (attachment.publicId) {
 		try {
-			await deletePreviousImage(attachment.publicId);
+			const resourceType = resolveCloudinaryResourceType(
+				attachment.mimeType,
+				attachment.fileUrl,
+			);
+			await deletePreviousImage(attachment.publicId, resourceType);
 		} catch (error) {
 			logger.warn(
 				`Failed to delete Cloudinary asset ${attachment.publicId}:`,

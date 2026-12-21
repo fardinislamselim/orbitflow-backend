@@ -6,6 +6,9 @@ import { getBullMqConnection, getDeadlineReminderQueue } from "../lib/queue";
 import { NotificationServices } from "../modules/notifications/notifications.service";
 import { enqueueEmail } from "./email.worker";
 
+const esc = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export const processUpcomingDeadlines = async (): Promise<void> => {
   const now = new Date();
   const next24Hours = new Date(now.getTime() + 24 * 60 * 60 * 1000);
@@ -67,7 +70,7 @@ export const processUpcomingDeadlines = async (): Promise<void> => {
       to: task.assignee.email,
       subject: `[OrbitFlow] Reminder: "${task.title}" is due soon`,
       text: `Hi ${task.assignee.name},\n\nYour assigned task "${task.title}" is due within 24 hours (${dueFormatted} UTC).\n\nPlease review it in OrbitFlow.`,
-      html: `<p>Hi ${task.assignee.name},</p><p>Your assigned task <strong>${task.title}</strong> is due within 24 hours (<code>${dueFormatted} UTC</code>).</p><p>Please review it in OrbitFlow.</p>`,
+      html: `<p>Hi ${esc(task.assignee.name)},</p><p>Your assigned task <strong>${esc(task.title)}</strong> is due within 24 hours (<code>${esc(dueFormatted)} UTC</code>).</p><p>Please review it in OrbitFlow.</p>`,
     });
   }
 };
