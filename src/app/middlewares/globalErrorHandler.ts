@@ -74,7 +74,11 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
 	let message: string = MESSAGES.COMMON.SERVER_ERROR;
 	let details: unknown;
 
-	if (err instanceof multer.MulterError) {
+	if ((err as { type?: string })?.type === "entity.parse.failed") {
+		statusCode = status.BAD_REQUEST;
+		code = ERROR_CODES.BAD_REQUEST;
+		message = "Invalid JSON";
+	} else if (err instanceof multer.MulterError) {
 		statusCode = status.BAD_REQUEST;
 		code =
 			err.code === "LIMIT_FILE_SIZE"

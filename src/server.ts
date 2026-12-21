@@ -38,11 +38,14 @@ const bootstrap = async (): Promise<void> => {
 	}
 };
 
-// Drain active HTTP connections and close Prisma/Redis clients on exit
-const gracefulShutdown = async (signal: string): Promise<void> => {
+// Drain active Socket.IO & HTTP connections and close workers/Prisma/Redis clients on exit
+const gracefulShutdown = async (
+	signal: string,
+	exitCode = 0,
+): Promise<void> => {
 	logger.info(`${signal} received. Shutting down gracefully...`);
 
-	server.close(async () => {
+	io.close(async () => {
 		try {
 			await closeWorkers();
 			logger.info("BullMQ workers closed");
@@ -50,7 +53,7 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
 			logger.info("Prisma disconnected");
 			await redis.quit();
 			logger.info("Redis disconnected");
-			process.exit(0);
+			process.exit(exitCode);
 		} catch (error) {
 			logger.error("Error during shutdown:", error);
 			process.exit(1);
@@ -58,17 +61,17 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
 	});
 };
 
-process.on("SIGINT", () => gracefulShutdown("SIGINT"));
-process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT", 0));
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM", 0));
 
 process.on("unhandledRejection", (reason) => {
 	logger.error("Unhandled Rejection:", reason);
-	gracefulShutdown("unhandledRejection");
+	void gracefulShutdown("unhandledRejection", 1);
 });
 
 process.on("uncaughtException", (error) => {
 	logger.error("Uncaught Exception:", error);
-	gracefulShutdown("uncaughtException");
+	void gracefulShutdown("uncaughtException", 1);
 });
 
 bootstrap();

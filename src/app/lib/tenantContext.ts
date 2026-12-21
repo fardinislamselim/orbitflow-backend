@@ -2,10 +2,14 @@ import type { Prisma } from "@/generated/prisma/client";
 import prisma from "./prisma";
 
 /**
- * Runs a Prisma transaction with PostgreSQL `SET LOCAL app.current_org_id`
- * so Row Level Security (RLS) policies scope every query to `organizationId`.
- *
- * Use for tenant-scoped service operations after `tenantGuard` resolves `req.organizationId`.
+ * AUDIT NOTE (Bug 33):
+ * `withTenantContext` and `withBypassRls` are currently unused across application services.
+ * Multi-tenant isolation is enforced at the application layer via `tenantGuard`, `rbacGuard`,
+ * and explicit `organizationId` scoping in Prisma queries.
+ * Because the app connects using the database table owner role (which bypasses non-forced RLS),
+ * the `20261220215500_enable_rls` policies are not currently relied upon for isolation.
+ * If a non-owner DB role is adopted in the future, wrap all tenant-scoped queries in
+ * `withTenantContext` (and system/auth/SUPER_ADMIN queries in `withBypassRls`).
  */
 export async function withTenantContext<T>(
   organizationId: string,
