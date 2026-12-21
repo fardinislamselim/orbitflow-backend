@@ -1,0 +1,57 @@
+model Deliverable {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  projectId      String            @map("project_id") @db.Uuid
+  title          String            @db.VarChar(200)
+  description    String?           @db.Text
+  status         DeliverableStatus @default(SUBMITTED)
+  createdBy      String            @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator      User                 @relation("DeliverableCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  versions     DeliverableVersion[]
+  approvals    Approval[]
+
+  @@map("deliverables")
+}
+
+model DeliverableVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  deliverableId String   @map("deliverable_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  fileUrl       String   @map("file_url") @db.Text
+  fileName      String   @map("file_name") @db.VarChar(255)
+  changeNote    String?  @map("change_note") @db.Text
+  uploadedBy    String   @map("uploaded_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deliverable Deliverable @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  uploader    User        @relation("DeliverableVersionUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  approvals   Approval[]
+
+  @@unique([deliverableId, versionNumber], name: "deliverable_versions_number_unique", map: "deliverable_versions_number_unique")
+  @@unique([id, deliverableId], name: "deliverable_versions_id_deliverable_unique", map: "deliverable_versions_id_deliverable_unique")
+  @@map("deliverable_versions")
+}
+
+model Approval {
+  id            String         @id @default(uuid()) @db.Uuid
+  deliverableId String         @map("deliverable_id") @db.Uuid
+  versionId     String         @map("version_id") @db.Uuid
+  reviewedBy    String         @map("reviewed_by") @db.Uuid
+  status        ApprovalStatus
+  feedback      String?        @db.Text
+  reviewedAt    DateTime       @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deliverable Deliverable        @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  reviewer    User               @relation("ApprovalReviewedBy", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  version     DeliverableVersion @relation(fields: [versionId, deliverableId], references: [id, deliverableId], onDelete: Cascade)
+
+  @@index([deliverableId], map: "approvals_deliverable_id_idx")
+  @@index([versionId], map: "approvals_version_id_idx")
+  @@map("approvals")
+}

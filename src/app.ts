@@ -1,27 +1,44 @@
-import cookieParser from 'cookie-parser';
-import cors from 'cors';
-import express, { Application } from 'express';
-import helmet from 'helmet';
-import config from './app/config';
-import globalErrorHandler from './app/middlewares/globalErrorHandler';
-import notFound from './app/middlewares/notFound';
-import routes from './app/routes';
+import path from "path";
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import express, { type Application } from "express";
+import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
+import YAML from "yamljs";
+import config from "./app/config";
+import globalErrorHandler from "./app/middlewares/globalErrorHandler";
+import notFound from "./app/middlewares/notFound";
+import routes from "./app/routes";
 
 const app: Application = express();
 
+const allowedOrigins = Array.from(
+	new Set([config.clientUrl, config.frontendUrl].filter(Boolean)),
+);
+
+// Security headers and credentialed CORS for the frontend client
 app.use(helmet());
 app.use(
-  cors({
-    origin: config.clientUrl,
-    credentials: true,
-  })
+	cors({
+		origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
+		credentials: true,
+	}),
 );
+// Parse JSON/URL-encoded payloads and HTTP-only cookies
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-app.use('/api/v1', routes);
+// Mount Swagger UI documentation
+const swaggerDocument = YAML.load(
+	path.join(process.cwd(), "docs", "swagger.yaml"),
+);
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
+// Mount versioned API routes
+app.use("/api/v1", routes);
+
+// 404 handler must run after all routes and before the global error handler
 app.use(notFound);
 app.use(globalErrorHandler);
 

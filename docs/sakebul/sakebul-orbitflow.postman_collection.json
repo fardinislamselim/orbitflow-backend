@@ -1,0 +1,1119 @@
+{
+	"info": {
+		"name": "sakebul - OrbitFlow Projects, Columns, Dependencies & Gantt",
+		"description": "Engineer 3 (branch sakebul). Matches docs/sakebul/sakebul-swagger.yaml.\n\nOnly the Engineer 3 endpoints: projects, project members, columns, task dependencies and the Gantt timeline.\n\n1. Set baseUrl, accessToken (a logged-in user's access token), organizationId and workspaceId.\n2. Run the folders in order. Ids (projectId, columnId, dependencyId, memberId) are saved for the next requests.\n3. For Dependencies fill taskId and dependsOnTaskId (two existing tasks of the same project). For Members fill memberUserId.\n\nNote: the routes must be mounted in src/app/routes/index.ts and the ProjectColumn table must exist, or the server answers 404 / 500.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{accessToken}}",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:5000/api/v1"
+		},
+		{
+			"key": "accessToken",
+			"value": ""
+		},
+		{
+			"key": "organizationId",
+			"value": ""
+		},
+		{
+			"key": "workspaceId",
+			"value": ""
+		},
+		{
+			"key": "projectId",
+			"value": ""
+		},
+		{
+			"key": "columnId",
+			"value": ""
+		},
+		{
+			"key": "reorderColumnIds",
+			"value": "[]"
+		},
+		{
+			"key": "taskId",
+			"value": ""
+		},
+		{
+			"key": "dependsOnTaskId",
+			"value": ""
+		},
+		{
+			"key": "dependencyId",
+			"value": ""
+		},
+		{
+			"key": "memberUserId",
+			"value": ""
+		},
+		{
+			"key": "memberId",
+			"value": ""
+		}
+	],
+	"item": [
+		{
+			"name": "1. Projects",
+			"item": [
+				{
+					"name": "Create project (6 default columns)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"workspaceId\": \"{{workspaceId}}\",\n  \"name\": \"Website Revamp\",\n  \"description\": \"Client site rebuild\",\n  \"status\": \"PLANNING\",\n  \"startDate\": \"2026-12-20\",\n  \"dueDate\": \"2027-02-15\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"projectId\", pm.response.json().data.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List projects",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects?page=1&limit=10&sortBy=createdAt&sortOrder=desc",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects"],
+							"query": [
+								{
+									"key": "page",
+									"value": "1"
+								},
+								{
+									"key": "limit",
+									"value": "10"
+								},
+								{
+									"key": "sortBy",
+									"value": "createdAt"
+								},
+								{
+									"key": "sortOrder",
+									"value": "desc"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"has meta\", () => pm.expect(pm.response.json().meta).to.have.keys(\"page\", \"limit\", \"total\", \"totalPage\"));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Get project details",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"has columns and summary\", () => { const d = pm.response.json().data; pm.expect(d.columns).to.be.an(\"array\"); pm.expect(d.summary).to.have.property(\"tasksByStatus\"); });"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Update project",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"ACTIVE\",\n  \"description\": \"Phase 1\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Archive project",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List projects with archived",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects?includeArchived=true",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects"],
+							"query": [
+								{
+									"key": "includeArchived",
+									"value": "true"
+								}
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Unarchive project",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"isArchived\": false\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"deletedAt cleared\", () => pm.expect(pm.response.json().data.deletedAt).to.eql(null));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "2. Columns",
+			"item": [
+				{
+					"name": "List columns",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"const cols = pm.response.json().data || [];",
+									"pm.test(\"positions 0..n-1\", () => cols.forEach((c, i) => pm.expect(c.position).to.eql(i)));",
+									"pm.collectionVariables.set(\"reorderColumnIds\", JSON.stringify(cols.map((c) => c.id).reverse()));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create column",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"QA\",\n  \"color\": \"#ef4444\",\n  \"position\": 2\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"columnId\", pm.response.json().data.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create column with a used name (409)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"qa\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 409\", () => pm.response.to.have.status(409));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Rename / recolor column",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/columns/{{columnId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["columns", "{{columnId}}"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"QA Review\",\n  \"color\": null\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List columns (before reorder)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.collectionVariables.set(\"reorderColumnIds\", JSON.stringify((pm.response.json().data || []).map((c) => c.id).reverse()));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Reorder columns (whole board, reversed)",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns/reorder",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns", "reorder"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"columnIds\": {{reorderColumnIds}}\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"description": "The body is filled from the previous request. Send every column id once."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"same order as sent\", () => pm.expect(pm.response.json().data.map((c) => c.id)).to.eql(JSON.parse(pm.collectionVariables.get(\"reorderColumnIds\"))));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Reorder with a missing column (400)",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/columns/reorder",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "columns", "reorder"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"columnIds\": [\"{{columnId}}\"]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Delete column",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/columns/{{columnId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["columns", "{{columnId}}"]
+						},
+						"description": "Returns 409 while any task (archived ones included) is in the column."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "3. Dependencies",
+			"item": [
+				{
+					"name": "Add dependency",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/tasks/{{taskId}}/dependencies",
+							"host": ["{{baseUrl}}"],
+							"path": ["tasks", "{{taskId}}", "dependencies"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"dependsOnTaskId\": \"{{dependsOnTaskId}}\",\n  \"dependencyType\": \"FINISH_TO_START\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"description": "taskId waits on dependsOnTaskId. Fill both variables with two existing tasks of the same project."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"dependencyId\", pm.response.json().data.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Add the reverse dependency (circular, 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/tasks/{{dependsOnTaskId}}/dependencies",
+							"host": ["{{baseUrl}}"],
+							"path": ["tasks", "{{dependsOnTaskId}}", "dependencies"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"dependsOnTaskId\": \"{{taskId}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+									"pm.test(\"circular chain\", () => pm.expect(pm.response.json().error.details[0].field).to.eql(\"dependsOnTaskId\"));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Add a task on itself (400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/tasks/{{taskId}}/dependencies",
+							"host": ["{{baseUrl}}"],
+							"path": ["tasks", "{{taskId}}", "dependencies"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"dependsOnTaskId\": \"{{taskId}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Add the same dependency again (409)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/tasks/{{taskId}}/dependencies",
+							"host": ["{{baseUrl}}"],
+							"path": ["tasks", "{{taskId}}", "dependencies"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"dependsOnTaskId\": \"{{dependsOnTaskId}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 409\", () => pm.response.to.have.status(409));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "4. Gantt",
+			"item": [
+				{
+					"name": "Gantt",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/gantt",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "gantt"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"project and tasks\", () => { const d = pm.response.json().data; pm.expect(d).to.have.keys(\"project\", \"tasks\"); });"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Timeline (same data as Gantt)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/timeline",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "timeline"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "5. Dependency cleanup",
+			"item": [
+				{
+					"name": "Remove dependency",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/dependencies/{{dependencyId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["dependencies", "{{dependencyId}}"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "6. Project Members",
+			"item": [
+				{
+					"name": "Add project member",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/members",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "members"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"userId\": \"{{memberUserId}}\",\n  \"role\": \"MEMBER\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"description": "memberUserId must be an active member of the organization."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+									"if (pm.response.code < 300) pm.collectionVariables.set(\"memberId\", pm.response.json().data.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List project members",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/members",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "members"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Change member role",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "members", "{{memberId}}"]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"role\": \"PROJECT_MANAGER\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Remove project member",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "x-organization-id",
+								"value": "{{organizationId}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/projects/{{projectId}}/members/{{memberId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects", "{{projectId}}", "members", "{{memberId}}"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "7. Error checks",
+			"item": [
+				{
+					"name": "Missing x-organization-id (400)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/projects",
+							"host": ["{{baseUrl}}"],
+							"path": ["projects"]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"status 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					]
+				}
+			]
+		}
+	]
+}

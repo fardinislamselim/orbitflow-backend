@@ -1,0 +1,20 @@
+model ClientUpdate {
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  projectId       String             @map("project_id") @db.Uuid
+  createdBy       String             @map("created_by") @db.Uuid
+  title           String             @db.VarChar(200)
+  content         String             @db.Text
+  progressPercent Decimal?           @map("progress_percent") @db.Decimal(5, 2)
+  visibility      ActivityVisibility @default(CLIENT_VISIBLE)
+  publishedAt     DateTime?          @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator      User         @relation("ClientUpdateCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt(sort: Desc)], map: "client_updates_project_created_idx")
+  @@map("client_updates")
+}

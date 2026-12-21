@@ -1,0 +1,2898 @@
+openapi: 3.0.3
+info:
+  title: OrbitFlow Backend API
+  version: 1.0.0
+  description: |
+    Multi-tenant B2B Agency Project Management & Client Portal API.
+    All endpoints documented below are actively mounted under `/api/v1` in `src/app/routes/index.ts`.
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local development server
+
+tags:
+  - name: Health
+    description: Infrastructure and service health checks
+  - name: Auth
+    description: Authentication, registration, OTP verification, and profile management
+  - name: Organizations
+    description: Multi-tenant organization management and membership roles
+  - name: Invitations
+    description: Secure SHA-256 token-based organization and workspace invitations
+  - name: Workspaces
+    description: Internal and client workspace management
+  - name: Projects
+    description: Project lifecycle, timeline, Gantt, and project member management
+  - name: Task Dependencies
+    description: Blocked-by task dependency management with circular dependency checks
+  - name: Columns
+    description: Kanban board columns and atomic drag-and-drop ordering
+  - name: Tasks
+    description: Task CRUD, Kanban moves, and subtasks
+  - name: Comments
+    description: Task and project comments with INTERNAL / CLIENT_VISIBLE privacy
+  - name: Attachments
+    description: File attachments stored on Cloudinary
+  - name: Deliverables
+    description: Versioned client deliverables and approval/version-lock workflow
+  - name: Activity Logs
+    description: Organization and project scoped audit and activity logs
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token obtained from `/auth/login` or `/auth/refresh-token`
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+      description: HTTP-only `accessToken` cookie automatically set on `/auth/login` and `/auth/refresh-token`
+
+  parameters:
+    OrganizationIdHeader:
+      name: x-organization-id
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Active organization tenant UUID (required by tenantGuard)
+
+  schemas:
+    ApiSuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Request completed successfully.
+        meta:
+          type: object
+          properties:
+            page:
+              type: integer
+              example: 1
+            limit:
+              type: integer
+              example: 10
+            total:
+              type: integer
+              example: 42
+            totalPage:
+              type: integer
+              example: 5
+        data:
+          type: object
+          nullable: true
+
+    ApiErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        statusCode:
+          type: integer
+          example: 400
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Validation failed. Please check your input fields.
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                    example: body.email
+                  issue:
+                    type: string
+                    example: Email is not valid
+
+    VerifyEmailRequest:
+      type: object
+      required: [email, otp]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alex@orbitflow.io
+        otp:
+          type: string
+          pattern: '^\d{6}$'
+          example: "123456"
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alex@orbitflow.io
+        password:
+          type: string
+          example: StrongPass@123
+
+    RefreshTokenRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alex@orbitflow.io
+
+    ResetPasswordRequest:
+      type: object
+      required: [email, password, confirmPassword]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alex@orbitflow.io
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          example: NewStrongPass@123
+        confirmPassword:
+          type: string
+          example: NewStrongPass@123
+
+    UpdatePasswordRequest:
+      type: object
+      required: [oldPassword, newPassword, confirmPassword]
+      properties:
+        oldPassword:
+          type: string
+          example: StrongPass@123
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          example: NewStrongPass@123
+        confirmPassword:
+          type: string
+          example: NewStrongPass@123
+
+    SendInvitationRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: newmember@orbitflow.io
+        role:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+            - PROJECT_MANAGER
+            - TEAM_MEMBER
+            - CLIENT_APPROVER
+            - CLIENT_VIEWER
+          default: TEAM_MEMBER
+        workspaceId:
+          type: string
+          format: uuid
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          example: 9b1deb4d3b7d4bad9bdd2b0d7b3dcb6d9b1deb4d3b7d4bad9bdd2b0d7b3dcb6d
+        name:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: Jordan Lee
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          example: StrongPass@123
+
+    CreateOrganizationRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: DevForge Studio
+        slug:
+          type: string
+          example: devforge-studio
+        logo:
+          type: string
+          format: uri
+          nullable: true
+        description:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: Full-stack digital product agency
+
+    UpdateOrganizationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: DevForge Digital
+        slug:
+          type: string
+          example: devforge-digital
+        logo:
+          type: string
+          format: uri
+          nullable: true
+        description:
+          type: string
+          maxLength: 2000
+          nullable: true
+        isArchived:
+          type: boolean
+          example: false
+
+    UpdateOrganizationMemberRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+            - PROJECT_MANAGER
+            - TEAM_MEMBER
+            - CLIENT_APPROVER
+            - CLIENT_VIEWER
+          example: PROJECT_MANAGER
+
+    CreateWorkspaceRequest:
+      oneOf:
+        - type: object
+          required: [name, type]
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 150
+              example: Internal Engineering
+            type:
+              type: string
+              enum: [INTERNAL]
+            description:
+              type: string
+              nullable: true
+        - type: object
+          required: [name, type, monthlyRetainerHours]
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 150
+              example: Acme Corp Retainer
+            type:
+              type: string
+              enum: [CLIENT]
+            description:
+              type: string
+              nullable: true
+            monthlyRetainerHours:
+              type: number
+              minimum: 0.01
+              example: 80
+
+    UpdateWorkspaceRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          nullable: true
+        type:
+          type: string
+          enum: [INTERNAL, CLIENT]
+        monthlyRetainerHours:
+          type: number
+          minimum: 0.01
+          nullable: true
+          example: 100
+        isArchived:
+          type: boolean
+          example: false
+
+    AssignWorkspaceUserRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+
+    CreateProjectRequest:
+      type: object
+      required: [workspaceId, name]
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 3
+          maxLength: 200
+          example: OrbitFlow Web Redesign
+        description:
+          type: string
+          maxLength: 5000
+        status:
+          type: string
+          enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELED]
+          example: ACTIVE
+        startDate:
+          type: string
+          example: "2026-12-20"
+        dueDate:
+          type: string
+          example: "2027-02-15"
+
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+        status:
+          type: string
+          enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELED]
+        startDate:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          nullable: true
+        isArchived:
+          type: boolean
+          example: false
+
+    AddProjectMemberRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [PROJECT_MANAGER, MEMBER, CLIENT_APPROVER, CLIENT_VIEWER]
+          default: MEMBER
+
+    UpdateProjectMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [PROJECT_MANAGER, MEMBER, CLIENT_APPROVER, CLIENT_VIEWER]
+
+    AddTaskDependencyRequest:
+      type: object
+      required: [dependsOnTaskId]
+      properties:
+        dependsOnTaskId:
+          type: string
+          format: uuid
+        dependencyType:
+          type: string
+          enum: [FINISH_TO_START, START_TO_START, FINISH_TO_FINISH, START_TO_FINISH]
+          default: FINISH_TO_START
+
+    CreateColumnRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: QA Review
+        color:
+          type: string
+          pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+          example: "#3b82f6"
+        position:
+          type: integer
+          minimum: 0
+          example: 6
+
+    UpdateColumnRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        color:
+          type: string
+          pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+          nullable: true
+
+    ReorderColumnsRequest:
+      type: object
+      required: [columnIds]
+      properties:
+        columnIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+
+    CreateTaskRequest:
+      type: object
+      required: [projectId, title]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Implement OAuth callback
+        description:
+          type: string
+          maxLength: 10000
+        status:
+          type: string
+          enum: [BACKLOG, TODO, IN_PROGRESS, INTERNAL_REVIEW, CLIENT_REVIEW, DONE]
+          default: BACKLOG
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, URGENT]
+          default: MEDIUM
+        assigneeId:
+          type: string
+          format: uuid
+        startDate:
+          type: string
+          example: "2026-12-20"
+        dueDate:
+          type: string
+          example: "2026-12-28"
+        position:
+          type: integer
+          minimum: 0
+
+    UpdateTaskRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 10000
+          nullable: true
+        status:
+          type: string
+          enum: [BACKLOG, TODO, IN_PROGRESS, INTERNAL_REVIEW, CLIENT_REVIEW, DONE]
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, URGENT]
+        assigneeId:
+          type: string
+          format: uuid
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          nullable: true
+
+    MoveTaskRequest:
+      type: object
+      required: [status, position]
+      properties:
+        status:
+          type: string
+          enum: [BACKLOG, TODO, IN_PROGRESS, INTERNAL_REVIEW, CLIENT_REVIEW, DONE]
+          example: IN_PROGRESS
+        position:
+          type: integer
+          minimum: 0
+          example: 0
+
+    CreateSubtaskRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Add unit tests
+        description:
+          type: string
+          maxLength: 5000
+        assigneeId:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 0
+
+    UpdateSubtaskRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+        isCompleted:
+          type: boolean
+        assigneeId:
+          type: string
+          format: uuid
+          nullable: true
+        position:
+          type: integer
+          minimum: 0
+
+    CreateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        parentId:
+          type: string
+          format: uuid
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          example: Ready for internal QA review.
+        visibility:
+          type: string
+          enum: [INTERNAL, CLIENT_VISIBLE]
+          default: INTERNAL
+
+    UpdateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+
+    ToggleCommentVisibilityRequest:
+      type: object
+      properties:
+        visibility:
+          type: string
+          enum: [INTERNAL, CLIENT_VISIBLE]
+
+    ReviewDeliverableRequest:
+      type: object
+      required: [status]
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [APPROVED, CHANGES_REQUESTED]
+          example: APPROVED
+        feedback:
+          type: string
+          maxLength: 5000
+          example: Looks great, approved for launch.
+
+    ActivityLogItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+          example: PROJECT.CREATED
+        entityType:
+          type: string
+          example: PROJECT
+        entityId:
+          type: string
+          format: uuid
+        description:
+          type: string
+          nullable: true
+          example: Created project "Website Redesign"
+        metadata:
+          type: object
+          additionalProperties: true
+        visibility:
+          type: string
+          enum: [INTERNAL, CLIENT_VISIBLE]
+        createdAt:
+          type: string
+          format: date-time
+        user:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            avatar:
+              type: string
+              nullable: true
+        project:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+
+  responses:
+    BadRequest:
+      description: Validation or request error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    Unauthorized:
+      description: Authentication required or token invalid/expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    Forbidden:
+      description: Insufficient permissions or tenant scope denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    Conflict:
+      description: Resource conflict (duplicate entry, non-empty column, or version lock)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check API, PostgreSQL, and Redis health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '503':
+          description: Service is degraded (database disconnected)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user account with optional avatar upload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name:
+                  type: string
+                  minLength: 3
+                  maxLength: 150
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Verification OTP sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /auth/verify-email:
+    post:
+      tags: [Auth]
+      summary: Verify user email using 6-digit OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '201':
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password (sets accessToken & refreshToken HTTP-only cookies)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Logged in successfully (returns accessToken, refreshToken, and user; sets HTTP-only cookies)
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: accessToken=eyJhbGci...; Path=/; HttpOnly; SameSite=Lax, refreshToken=eyJhbGci...; Path=/; HttpOnly; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Logged in successfully.
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      user:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            format: uuid
+                          name:
+                            type: string
+                          email:
+                            type: string
+                          role:
+                            type: string
+                          emailVerified:
+                            type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh-token:
+    post:
+      tags: [Auth]
+      summary: Refresh access token using refreshToken cookie (or request body fallback)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Access token refreshed (sets accessToken & rotated refreshToken HTTP-only cookies)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Access token refreshed successfully.
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out authenticated user and clear auth cookies
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset OTP email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Password reset OTP sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /auth/verify-reset-otp:
+    post:
+      tags: [Auth]
+      summary: Verify password reset 6-digit OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '200':
+          description: OTP verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/reset-password:
+    patch:
+      tags: [Auth]
+      summary: Reset password after OTP verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/update-password:
+    patch:
+      tags: [Auth]
+      summary: Update authenticated user's password
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePasswordRequest'
+      responses:
+        '200':
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get authenticated user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profile fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [Auth]
+      summary: Update authenticated user's name and/or avatar
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 3
+                  maxLength: 150
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /invitations:
+    post:
+      tags: [Invitations]
+      summary: Send an organization/workspace invitation (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendInvitationRequest'
+      responses:
+        '201':
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [Invitations]
+      summary: List tenant invitations with optional status filter (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, ACCEPTED, EXPIRED, REVOKED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Invitations fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /invitations/verify/{token}:
+    get:
+      tags: [Invitations]
+      summary: Verify invitation token and preview organization/workspace details (public)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation details retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /invitations/accept:
+    post:
+      tags: [Invitations]
+      summary: Accept invitation, auto-join organization/workspace, and return auth tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitationRequest'
+      responses:
+        '200':
+          description: Invitation accepted and user authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /invitations/{id}/resend:
+    post:
+      tags: [Invitations]
+      summary: Rotate invitation token, extend expiry, and resend email (ORG_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invitation resent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /invitations/{id}/revoke:
+    patch:
+      tags: [Invitations]
+      summary: Revoke a pending invitation (ORG_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invitation revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /organizations:
+    post:
+      tags: [Organizations]
+      summary: Create a new organization (supports multipart/form-data logo upload)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                description:
+                  type: string
+                  maxLength: 2000
+                logo:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationRequest'
+      responses:
+        '201':
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /organizations/my:
+    get:
+      tags: [Organizations]
+      summary: List organizations belonging to the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organizations fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /organizations/{orgId}:
+    get:
+      tags: [Organizations]
+      summary: Get single organization details and active members
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: orgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Organization details fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Organizations]
+      summary: Update an organization (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: orgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                slug:
+                  type: string
+                description:
+                  type: string
+                  maxLength: 2000
+                isArchived:
+                  type: boolean
+                logo:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationRequest'
+      responses:
+        '200':
+          description: Organization updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /organizations/{orgId}/members/{userId}/role:
+    patch:
+      tags: [Organizations]
+      summary: Update a member's role (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: orgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationMemberRoleRequest'
+      responses:
+        '200':
+          description: Member role updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /organizations/{orgId}/members/{userId}:
+    delete:
+      tags: [Organizations]
+      summary: Remove a member from an organization (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: orgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /workspaces:
+    post:
+      tags: [Workspaces]
+      summary: Create an INTERNAL or CLIENT workspace (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceRequest'
+      responses:
+        '201':
+          description: Workspace created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    get:
+      tags: [Workspaces]
+      summary: List workspaces scoped by active organization and membership
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, CLIENT]
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: isArchived
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+      responses:
+        '200':
+          description: Workspaces fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /workspaces/{workspaceId}:
+    get:
+      tags: [Workspaces]
+      summary: Get single workspace details and members
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Workspace fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Workspaces]
+      summary: Update a workspace (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkspaceRequest'
+      responses:
+        '200':
+          description: Workspace updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /workspaces/{workspaceId}/members:
+    post:
+      tags: [Workspaces]
+      summary: Assign an internal member to a workspace (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignWorkspaceUserRequest'
+      responses:
+        '201':
+          description: Member added to workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /workspaces/{workspaceId}/members/{userId}:
+    delete:
+      tags: [Workspaces]
+      summary: Remove a member or client from a workspace (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member removed from workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects:
+    post:
+      tags: [Projects]
+      summary: Create a project and seed 6 default Kanban columns (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    get:
+      tags: [Projects]
+      summary: List projects with pagination and filters
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, name, startDate, dueDate]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+        - name: workspaceId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELED]
+        - name: includeArchived
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+      responses:
+        '200':
+          description: Projects fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/gantt:
+    get:
+      tags: [Projects]
+      summary: Get project Gantt timeline
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Gantt timeline fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/timeline:
+    get:
+      tags: [Projects]
+      summary: Get project timeline
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project timeline fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/members:
+    get:
+      tags: [Projects]
+      summary: List project members
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project members fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    post:
+      tags: [Projects]
+      summary: Add member to project (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddProjectMemberRequest'
+      responses:
+        '201':
+          description: Project member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/members/{memberId}:
+    patch:
+      tags: [Projects]
+      summary: Update project member role (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectMemberRequest'
+      responses:
+        '200':
+          description: Project member updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Projects]
+      summary: Remove member from project (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project member removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}:
+    get:
+      tags: [Projects]
+      summary: Get project details, columns, and summary metrics
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    patch:
+      tags: [Projects]
+      summary: Update or unarchive a project (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: Project updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Projects]
+      summary: Soft-archive a project (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}/dependencies:
+    post:
+      tags: [Task Dependencies]
+      summary: Add blocked-by dependency with circular check (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTaskDependencyRequest'
+      responses:
+        '201':
+          description: Dependency added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /dependencies/{dependencyId}:
+    delete:
+      tags: [Task Dependencies]
+      summary: Remove a task dependency (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: dependencyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Dependency removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/columns/reorder:
+    patch:
+      tags: [Columns]
+      summary: Reorder Kanban columns atomically (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderColumnsRequest'
+      responses:
+        '200':
+          description: Columns reordered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /projects/{projectId}/columns:
+    get:
+      tags: [Columns]
+      summary: List Kanban columns sorted by position
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Columns fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    post:
+      tags: [Columns]
+      summary: Create a custom Kanban column (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateColumnRequest'
+      responses:
+        '201':
+          description: Column created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /columns/{columnId}:
+    patch:
+      tags: [Columns]
+      summary: Update Kanban column name or color (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: columnId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateColumnRequest'
+      responses:
+        '200':
+          description: Column updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Columns]
+      summary: Delete empty Kanban column (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: columnId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Column deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /tasks:
+    post:
+      tags: [Tasks]
+      summary: Create a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    get:
+      tags: [Tasks]
+      summary: List tasks with multi-criteria filter and search
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, dueDate, position, priority]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [BACKLOG, TODO, IN_PROGRESS, INTERNAL_REVIEW, CLIENT_REVIEW, DONE]
+        - name: priority
+          in: query
+          schema:
+            type: string
+            enum: [LOW, MEDIUM, HIGH, URGENT]
+        - name: assigneeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: dueDate
+          in: query
+          schema:
+            type: string
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tasks fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}/move:
+    patch:
+      tags: [Tasks]
+      summary: Move task across Kanban statuses and positions (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveTaskRequest'
+      responses:
+        '200':
+          description: Task moved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}/subtasks:
+    post:
+      tags: [Tasks]
+      summary: Create a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubtaskRequest'
+      responses:
+        '201':
+          description: Subtask created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}/subtasks/{subtaskId}/toggle:
+    patch:
+      tags: [Tasks]
+      summary: Toggle subtask completion state (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subtaskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Subtask toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}/subtasks/{subtaskId}:
+    patch:
+      tags: [Tasks]
+      summary: Update a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subtaskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSubtaskRequest'
+      responses:
+        '200':
+          description: Subtask updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Tasks]
+      summary: Delete a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subtaskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Subtask deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /tasks/{taskId}:
+    get:
+      tags: [Tasks]
+      summary: Get single task details with subtasks and dependencies
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Task fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    patch:
+      tags: [Tasks]
+      summary: Update a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+      responses:
+        '200':
+          description: Task updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Tasks]
+      summary: Soft-delete a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Task deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /comments:
+    post:
+      tags: [Comments]
+      summary: Post a comment (defaults to INTERNAL; client roles forced to CLIENT_VISIBLE)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommentRequest'
+      responses:
+        '201':
+          description: Comment posted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    get:
+      tags: [Comments]
+      summary: List comments (INTERNAL filtered out for client roles)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Comments fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /comments/{commentId}/visibility:
+    patch:
+      tags: [Comments]
+      summary: Toggle comment visibility INTERNAL <-> CLIENT_VISIBLE (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleCommentVisibilityRequest'
+      responses:
+        '200':
+          description: Visibility updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /comments/{commentId}:
+    patch:
+      tags: [Comments]
+      summary: Edit a comment (author or ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCommentRequest'
+      responses:
+        '200':
+          description: Comment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    delete:
+      tags: [Comments]
+      summary: Soft-delete a comment (author or ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Comment deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /attachments:
+    post:
+      tags: [Attachments]
+      summary: Upload a file attachment to Cloudinary
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                taskId:
+                  type: string
+                  format: uuid
+                commentId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: File uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    get:
+      tags: [Attachments]
+      summary: List attachments for a task or comment
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: taskId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: commentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Attachments fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /attachments/{attachmentId}:
+    delete:
+      tags: [Attachments]
+      summary: Delete attachment from Cloudinary and DB (uploader or ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Attachment deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /deliverables:
+    post:
+      tags: [Deliverables]
+      summary: Submit a deliverable v1 (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [projectId, title]
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                changeNote:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+                fileUrl:
+                  type: string
+                  format: uri
+                fileName:
+                  type: string
+      responses:
+        '201':
+          description: Deliverable submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+    get:
+      tags: [Deliverables]
+      summary: List deliverables scoped to organization and role
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [SUBMITTED, IN_REVIEW, APPROVED, CHANGES_REQUESTED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Deliverables fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /deliverables/{deliverableId}/versions:
+    post:
+      tags: [Deliverables]
+      summary: Upload a new auto-incremented deliverable version (ORG_ADMIN / PROJECT_MANAGER)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: deliverableId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                changeNote:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+                fileUrl:
+                  type: string
+                  format: uri
+                fileName:
+                  type: string
+      responses:
+        '201':
+          description: Deliverable version uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /deliverables/{deliverableId}/review:
+    patch:
+      tags: [Deliverables]
+      summary: Approve or request changes on a deliverable version with version lock (CLIENT_APPROVER / ORG_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: deliverableId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDeliverableRequest'
+      responses:
+        '200':
+          description: Deliverable reviewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /deliverables/{deliverableId}:
+    get:
+      tags: [Deliverables]
+      summary: Get deliverable details, versions, and approvals
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: deliverableId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Deliverable fetched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiSuccessResponse'
+
+  /activity-logs:
+    get:
+      tags: [Activity Logs]
+      summary: List activity and audit logs scoped by organization and optional project
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Optional project UUID to scope logs to a single project
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+          description: Filter by entity type (e.g. AUTH, INVITATION, PROJECT, TASK, SUBTASK, DELIVERABLE)
+        - name: action
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Filter by exact action key (e.g. PROJECT.CREATED, TASK.MOVED)
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by actor user UUID
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, CLIENT_VISIBLE]
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Case-insensitive search across action, entityType, and description
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Activity logs fetched successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ActivityLogItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /activity-logs/projects/{projectId}:
+    get:
+      tags: [Activity Logs]
+      summary: List activity and audit logs for a specific project
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: action
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, CLIENT_VISIBLE]
+        - name: searchTerm
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Project activity logs fetched successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ActivityLogItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'

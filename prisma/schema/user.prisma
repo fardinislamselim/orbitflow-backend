@@ -1,0 +1,36 @@
+model User {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String       @db.VarChar(150)
+  email         String       @unique @db.VarChar(255)
+  password      String?      @map("password") @db.VarChar(255)
+  avatar        String?      @db.Text
+  emailVerified Boolean      @default(false) @map("email_verified")
+  role          PlatformRole @default(USER)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  authAccounts         AuthAccount[]
+  createdOrganizations Organization[]       @relation("OrganizationCreatedBy")
+  organizationMembers  OrganizationMember[]
+  workspaceMembers     WorkspaceMember[]
+  sentInvitations      Invitation[]         @relation("InvitationInvitedBy")
+  createdProjects      Project[]            @relation("ProjectCreatedBy")
+  projectMembers       ProjectMember[]
+  assignedTasks        Task[]               @relation("TaskAssignee")
+  createdTasks         Task[]               @relation("TaskCreatedBy")
+  assignedSubtasks     SubTask[]            @relation("SubTaskAssignee")
+  createdDeliverables  Deliverable[]        @relation("DeliverableCreatedBy")
+  uploadedVersions     DeliverableVersion[] @relation("DeliverableVersionUploadedBy")
+  reviewedApprovals    Approval[]           @relation("ApprovalReviewedBy")
+  createdClientUpdates ClientUpdate[]       @relation("ClientUpdateCreatedBy")
+  comments             Comment[]
+  commentMentions      CommentMention[]
+  uploadedAttachments  Attachment[]         @relation("AttachmentUploadedBy")
+  createdAutomations   AutomationRule[]     @relation("AutomationRuleCreatedBy")
+  triggeredRuns        AutomationRun[]      @relation("AutomationRunTriggeredBy")
+  activityLogs         ActivityLog[]
+  notifications        Notification[]       @relation("NotificationUser")
+  actedNotifications   Notification[]       @relation("NotificationActor")
+
+  @@map("users")
+}

@@ -1,0 +1,22 @@
+model ActivityLog {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  projectId      String?            @map("project_id") @db.Uuid
+  userId         String?            @map("user_id") @db.Uuid
+  action         String             @db.VarChar(100)
+  entityType     String             @map("entity_type") @db.VarChar(50)
+  entityId       String             @map("entity_id") @db.Uuid
+  description    String?            @db.Text
+  metadata       Json               @default("{}") @db.JsonB
+  visibility     ActivityVisibility @default(INTERNAL)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt(sort: Desc)], map: "activity_logs_org_created_idx")
+  @@index([projectId, createdAt(sort: Desc)], map: "activity_logs_project_created_idx")
+  @@index([entityType, entityId], map: "activity_logs_entity_idx")
+  @@map("activity_logs")
+}
