@@ -569,6 +569,20 @@ const removeProjectMember = async (
 	memberId: string,
 	actorId?: string,
 ) => {
+	const existingMember = await prisma.projectMember.findFirst({
+		where: {
+			id: memberId,
+			projectId,
+			project: { organizationId, deletedAt: null },
+		},
+		select: {
+			id: true,
+			userId: true,
+			project: { select: { name: true } },
+		},
+	});
+	if (!existingMember) throw notFound();
+
 	const removed = await prisma.projectMember.deleteMany({
 		where: {
 			id: memberId,
@@ -586,6 +600,18 @@ const removeProjectMember = async (
 		entityType: "PROJECT_MEMBER",
 		entityId: memberId,
 		description: "Removed member from project",
+	});
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [existingMember.userId],
+		actorId: actorId ?? null,
+		type: "PROJECT_MEMBER_REMOVED",
+		title: "Removed from project",
+		message: `You were removed from "${existingMember.project.name}".`,
+		entityType: "PROJECT",
+		entityId: projectId,
+		link: `/projects/${projectId}`,
 	});
 
 	return { id: memberId };
