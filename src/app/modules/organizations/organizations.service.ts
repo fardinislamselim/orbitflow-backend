@@ -349,11 +349,52 @@ export const updateOrganization = async (
 	});
 };
 
+const ROLE_RANK: Record<string, number> = {
+	SUPER_ADMIN: 100,
+	ORG_OWNER: 90,
+	ORG_ADMIN: 80,
+	ORG_MEMBER: 60,
+	PROJECT_MANAGER: 50,
+	TEAM_MEMBER: 40,
+	CLIENT_APPROVER: 20,
+	CLIENT_VIEWER: 10,
+};
+
+const getRoleRank = (role?: string | null): number =>
+	role ? (ROLE_RANK[role] ?? 0) : 0;
+
+interface IMemberMutationActor {
+	userId: string;
+	role?: OrganizationRole;
+	isSuperAdmin: boolean;
+}
+
 export const updateMemberRole = async (
 	organizationId: string,
 	targetUserId: string,
 	role: OrganizationRole,
+	actor: IMemberMutationActor,
 ) => {
+	if (targetUserId === actor.userId) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You cannot change your own role.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
+	const actorRank = actor.isSuperAdmin
+		? ROLE_RANK.SUPER_ADMIN
+		: getRoleRank(actor.role);
+
+	if (getRoleRank(role) >= actorRank) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You can only assign roles lower than your own.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
 	const updated = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
@@ -382,6 +423,14 @@ export const updateMemberRole = async (
 				httpStatus.NOT_FOUND,
 				"Organization member not found.",
 				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
+		if (getRoleRank(targetMember.role) >= actorRank) {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				"You can only change the role of members with a lower role than yours.",
+				ERROR_CODES.FORBIDDEN,
 			);
 		}
 
@@ -446,7 +495,20 @@ export const updateMemberRole = async (
 export const removeOrganizationMember = async (
 	organizationId: string,
 	targetUserId: string,
+	actor: IMemberMutationActor,
 ) => {
+	if (targetUserId === actor.userId) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You cannot remove yourself from the organization.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
+	const actorRank = actor.isSuperAdmin
+		? ROLE_RANK.SUPER_ADMIN
+		: getRoleRank(actor.role);
+
 	const removed = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
@@ -475,6 +537,14 @@ export const removeOrganizationMember = async (
 				httpStatus.NOT_FOUND,
 				"Organization member not found.",
 				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
+		if (getRoleRank(targetMember.role) >= actorRank) {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				"You can only remove members with a lower role than yours.",
+				ERROR_CODES.FORBIDDEN,
 			);
 		}
 

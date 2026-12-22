@@ -21,8 +21,10 @@ import type {
 	ILogin,
 	IPendingRegistration,
 	IRegister,
+	IRegistrationVerifiedSession,
 	IResetPassword,
 	IResetSession,
+	ISetPassword,
 	IUpdateMe,
 	IUpdatePassword,
 	IVerifyEmail,
@@ -37,6 +39,8 @@ const MAX_OTP_ATTEMPTS = 5;
 const otpKey = (email: string) => `registration:otp:${email}`;
 const otpAttemptsKey = (email: string) => `registration:otp-attempts:${email}`;
 const registrationDataKey = (email: string) => `registrationData:${email}`;
+const registrationVerifiedKey = (email: string) =>
+	`registration:verified:${email}`;
 
 // Password reset flow keys (OTP -> verified session -> password update).
 const RESET_TTL_SECONDS = 300;
@@ -56,7 +60,7 @@ const clearResetSession = async (email: string) => {
 };
 
 const register = async (payload: IRegister, avatar?: Buffer) => {
-	const { name, email, password } = payload;
+	const { name, email } = payload;
 
 	const normalizedEmail = email.toLowerCase().trim();
 
@@ -73,9 +77,6 @@ const register = async (payload: IRegister, avatar?: Buffer) => {
 		);
 	}
 
-	// Hash password
-	const hashedPassword = await generateHashPassword(password);
-
 	// Generate OTP
 	const otp = generateOTP();
 
@@ -87,10 +88,9 @@ const register = async (payload: IRegister, avatar?: Buffer) => {
 		avatarUrl = result.secure_url;
 	}
 
-	const redisUserData = {
+	const redisUserData: IPendingRegistration = {
 		name,
 		email: normalizedEmail,
-		password: hashedPassword,
 		avatar: avatarUrl,
 		role: PlatformRole.USER,
 	};
@@ -168,18 +168,6 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		throw new AppError(400, "Invalid verification code.");
 	}
 
-	const isPasswordValid = await comparePassword(
-		payload.password,
-		pendingData.password,
-	);
-	if (!isPasswordValid) {
-		throw new AppError(
-			401,
-			"Invalid credentials for this registration.",
-			ERROR_CODES.INVALID_CREDENTIALS,
-		);
-	}
-
 	// Guard against a race where the account was created by another request.
 	const existingUser = await prisma.user.findUnique({
 		where: { email: normalizedEmail },
@@ -193,13 +181,13 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		);
 	}
 
-	// Create the user and the credentials auth profile atomically.
+	// Create the verified user without a password yet; password is set on the next step.
 	const user = await prisma.$transaction(async (tx) => {
 		const createdUser = await tx.user.create({
 			data: {
 				name: pendingData.name,
 				email: pendingData.email,
-				password: pendingData.password,
+				password: null,
 				avatar: pendingData.avatar,
 				role: pendingData.role,
 				emailVerified: true,
@@ -217,8 +205,21 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		return createdUser;
 	});
 
-	// One-time OTP: clear both keys after the account is created.
+	const setupToken = crypto.randomBytes(32).toString("hex");
+	const verifiedSession: IRegistrationVerifiedSession = {
+		userId: user.id,
+		email: user.email,
+		setupToken,
+	};
+
+	// One-time OTP: clear registration keys and store short-lived password setup token.
 	await Promise.all([
+		redis.set(
+			registrationVerifiedKey(normalizedEmail),
+			JSON.stringify(verifiedSession),
+			"EX",
+			REGISTRATION_TTL_SECONDS,
+		),
 		redis.del(otpKey(normalizedEmail)),
 		redis.del(otpAttemptsKey(normalizedEmail)),
 		redis.del(registrationDataKey(normalizedEmail)),
@@ -243,7 +244,100 @@ const verifyEmail = async (payload: IVerifyEmail) => {
 		name: user.name,
 		email: user.email,
 		emailVerified: user.emailVerified,
+		setupToken,
 	};
+};
+
+const setPassword = async (payload: ISetPassword) => {
+	const email = payload.email.toLowerCase().trim();
+	const verifiedRaw = await redis.get(registrationVerifiedKey(email));
+
+	if (!verifiedRaw) {
+		throw new AppError(
+			400,
+			"Verification session expired or invalid. Please register or reset your password.",
+			ERROR_CODES.BAD_REQUEST,
+		);
+	}
+
+	let session: IRegistrationVerifiedSession;
+	try {
+		session = JSON.parse(verifiedRaw) as IRegistrationVerifiedSession;
+	} catch {
+		throw new AppError(
+			400,
+			"Verification session expired or invalid. Please register or reset your password.",
+			ERROR_CODES.BAD_REQUEST,
+		);
+	}
+
+	if (!session?.userId || !session.setupToken) {
+		throw new AppError(
+			400,
+			"Verification session expired or invalid. Please register or reset your password.",
+			ERROR_CODES.BAD_REQUEST,
+		);
+	}
+
+	const expectedBuf = Buffer.from(session.setupToken, "utf8");
+	const providedBuf = Buffer.from(payload.setupToken, "utf8");
+	if (
+		expectedBuf.length !== providedBuf.length ||
+		!crypto.timingSafeEqual(expectedBuf, providedBuf)
+	) {
+		throw new AppError(
+			400,
+			"Verification session expired or invalid.",
+			ERROR_CODES.BAD_REQUEST,
+		);
+	}
+
+	const existingUser = await prisma.user.findUnique({
+		where: { id: session.userId },
+		select: { id: true, password: true },
+	});
+
+	if (!existingUser) {
+		throw new AppError(404, MESSAGES.COMMON.NOT_FOUND, ERROR_CODES.NOT_FOUND);
+	}
+
+	if (existingUser.password) {
+		throw new AppError(
+			409,
+			"Password has already been set for this account.",
+			ERROR_CODES.DUPLICATE_ENTRY,
+		);
+	}
+
+	const hashedPassword = await generateHashPassword(payload.password);
+
+	const updatedUser = await prisma.user.update({
+		where: { id: session.userId },
+		data: {
+			password: hashedPassword,
+			tokenVersion: { increment: 1 },
+		},
+		select: {
+			id: true,
+			name: true,
+			email: true,
+			avatar: true,
+			role: true,
+			emailVerified: true,
+			tokenVersion: true,
+		},
+	});
+
+	await redis.del(registrationVerifiedKey(email));
+
+	await ActivityLogServices.recordAuthActivity({
+		userId: updatedUser.id,
+		action: "AUTH.PASSWORD_SET",
+		description: `${updatedUser.name} completed account password setup`,
+		metadata: { email: updatedUser.email },
+	});
+
+	return buildAuthResult(updatedUser);
 };
 
 const buildAuthResult = async (user: {
@@ -1031,6 +1125,7 @@ const logout = async (userId?: string) => {
 export const authServices = {
 	register,
 	verifyEmail,
+	setPassword,
 	forgotPassword,
 	verifyResetOtp,
 	resetPassword,

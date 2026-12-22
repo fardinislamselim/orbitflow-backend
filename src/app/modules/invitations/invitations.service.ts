@@ -401,6 +401,7 @@ const acceptInvitation = async (
         email: true,
         role: true,
         emailVerified: true,
+        tokenVersion: true,
       },
     });
 
@@ -430,6 +431,7 @@ const acceptInvitation = async (
           email: true,
           role: true,
           emailVerified: true,
+          tokenVersion: true,
         },
       });
 
@@ -557,6 +559,7 @@ const acceptInvitation = async (
     email: result.user.email,
     name: result.user.name,
     role: result.user.role,
+    tokenVersion: result.user.tokenVersion,
   };
 
   const [accessToken, refreshToken] = await Promise.all([

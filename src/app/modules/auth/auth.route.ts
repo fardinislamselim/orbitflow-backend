@@ -37,6 +37,12 @@ router.post(
 	validateRequest(authValidations.verifyEmailSchema),
 	authControllers.verifyEmail,
 );
+router.patch(
+	"/set-password",
+	authRateLimiter,
+	validateRequest(authValidations.setPasswordSchema),
+	authControllers.setPassword,
+);
 router.post(
 	"/forgot-password",
 	authRateLimiter,

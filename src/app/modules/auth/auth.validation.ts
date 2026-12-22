@@ -27,7 +27,7 @@ export const registerSchema = z.object({
 
     email: z.email("Email is not valid"),
 
-    password: passwordSchema,
+    password: passwordSchema.optional(),
   }),
 });
 
@@ -35,9 +35,24 @@ export const verifyEmailSchema = z.object({
   body: z.object({
     email: z.email("Email is not valid"),
     otp: otpSchema,
-    password: z.string("Password is required").min(1, "Password is required"),
   }),
 });
+
+export const setPasswordSchema = z
+  .object({
+    body: z.object({
+      email: z.email("Email is not valid"),
+      setupToken: z
+        .string("Setup token is required")
+        .min(1, "Setup token is required"),
+      password: passwordSchema,
+      confirmPassword: z.string("Confirm password is required"),
+    }),
+  })
+  .refine(({ body }) => body.password === body.confirmPassword, {
+    message: "Password and confirm password do not match.",
+    path: ["body", "confirmPassword"],
+  });
 
 export const loginSchema = z.object({
   body: z.object({
@@ -134,6 +149,7 @@ export const googleLoginSchema = z
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
@@ -146,6 +162,7 @@ export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
 export const authValidations = {
   registerSchema,
   verifyEmailSchema,
+  setPasswordSchema,
   loginSchema,
   googleLoginSchema,
   refreshTokenSchema,

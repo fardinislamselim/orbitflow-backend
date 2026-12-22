@@ -78,7 +78,14 @@ const buildVisibilityScope = (
 		};
 	}
 
-	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
+	if (user.role === "ORG_MEMBER") {
+		return {
+			...(requestedVisibility ? { visibility: requestedVisibility } : {}),
+			userId: user.id,
+		};
+	}
+
+	if (user.role === "TEAM_MEMBER") {
 		return {
 			...(requestedVisibility ? { visibility: requestedVisibility } : {}),
 			OR: [
@@ -225,13 +232,19 @@ const getActivityLogs = async (
 		});
 	}
 
+	const isOrgMemberRestricted = !user.isSuperAdmin && user.role === "ORG_MEMBER";
+
 	const where: Prisma.ActivityLogWhereInput = {
 		organizationId,
 		AND: andConditions,
 		...(query.projectId && { projectId: query.projectId }),
 		...(query.entityType && { entityType: query.entityType }),
 		...(query.action && { action: query.action }),
-		...(query.userId && { userId: query.userId }),
+		...(isOrgMemberRestricted
+			? { userId: user.id }
+			: query.userId
+				? { userId: query.userId }
+				: {}),
 		...(createdAtFilter && { createdAt: createdAtFilter }),
 	};
 
