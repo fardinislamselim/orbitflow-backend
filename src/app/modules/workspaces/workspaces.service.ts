@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { sentEmail } from "@/app/utils/sentEmail";
 import {
@@ -326,6 +327,7 @@ export const assignWorkspaceMember = async (
 	organizationId: string,
 	workspaceId: string,
 	input: AssignWorkspaceUserInput,
+	actor?: { id: string; name?: string },
 ) => {
 	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
@@ -404,6 +406,22 @@ export const assignWorkspaceMember = async (
 		workspace.organization.name,
 	);
 
+	try {
+		const actorLabel = actor?.name ? ` by ${actor.name}` : "";
+		await NotificationServices.createAndEmitNotifications({
+			organizationId,
+			recipientIds: [input.userId],
+			actorId: actor?.id ?? null,
+			type: "WORKSPACE_MEMBER_ADDED",
+			title: "Added to workspace",
+			message: `You were added to ${workspace.name}${actorLabel}.`,
+			entityType: "WORKSPACE",
+			entityId: workspaceId,
+		});
+	} catch (error) {
+		logger.warn("Failed to notify added workspace member:", error);
+	}
+
 	return membership;
 };
 
@@ -411,8 +429,9 @@ export const removeWorkspaceMember = async (
 	organizationId: string,
 	workspaceId: string,
 	targetUserId: string,
+	actorId?: string,
 ) => {
-	await findWorkspaceInOrg(organizationId, workspaceId);
+	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
 	const removed = await prisma.workspaceMember.deleteMany({
 		where: {
@@ -428,6 +447,18 @@ export const removeWorkspaceMember = async (
 			ERROR_CODES.NOT_FOUND,
 		);
 	}
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [targetUserId],
+		actorId: actorId ?? null,
+		type: "WORKSPACE_MEMBER_REMOVED",
+		title: "Removed from workspace",
+		message: `You were removed from ${workspace.name}.`,
+		entityType: "WORKSPACE",
+		entityId: workspaceId,
+		link: `/workspaces/${workspaceId}`,
+	});
 
 	return { workspaceId, userId: targetUserId };
 };

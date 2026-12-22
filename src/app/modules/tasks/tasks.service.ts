@@ -405,7 +405,9 @@ const updateTask = async (
       id: true,
       projectId: true,
       status: true,
+      priority: true,
       assigneeId: true,
+      createdBy: true,
       startDate: true,
       dueDate: true,
     },
@@ -527,6 +529,33 @@ const updateTask = async (
         priority: updated.priority,
         assigneeId: updated.assigneeId,
       },
+    });
+  }
+
+  if (
+    (payload.status !== undefined && payload.status !== existing.status) ||
+    (payload.priority !== undefined && payload.priority !== existing.priority)
+  ) {
+    const projectManagers = await prisma.projectMember.findMany({
+      where: { projectId: updated.projectId, role: "PROJECT_MANAGER" },
+      select: { userId: true },
+    });
+    await NotificationServices.notifyMany({
+      organizationId,
+      recipientIds: [
+        updated.assigneeId,
+        existing.createdBy,
+        ...projectManagers.map((m) => m.userId),
+      ],
+      actorId,
+      type:
+        updated.status === TaskStatus.DONE ? "TASK_COMPLETED" : "TASK_UPDATED",
+      title:
+        updated.status === TaskStatus.DONE ? "Task completed" : "Task updated",
+      message: `"${updated.title}" was updated (${updated.status} · ${updated.priority}).`,
+      entityType: "TASK",
+      entityId: updated.id,
+      link: `/projects/${updated.projectId}/tasks/${updated.id}`,
     });
   }
 
@@ -761,7 +790,7 @@ const createSubtask = async (
       deletedAt: null,
       ...(user && buildTaskVisibilityScope(user)),
     },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, title: true, assigneeId: true },
   });
   if (!task) throw notFound();
 
@@ -800,6 +829,26 @@ const createSubtask = async (
     metadata: { taskId },
   });
 
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      subtask.assigneeId,
+      task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: "SUBTASK_CREATED",
+    title: "New subtask added",
+    message: `Subtask "${subtask.title}" was added to "${task.title}".`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${task.projectId}/tasks/${taskId}`,
+  });
+
   return subtask;
 };
 
@@ -825,7 +874,10 @@ const updateSubtask = async (
         ...(user && buildTaskVisibilityScope(user)),
       },
     },
-    select: { id: true, task: { select: { projectId: true } } },
+    select: {
+      id: true,
+      task: { select: { projectId: true, assigneeId: true } },
+    },
   });
   if (!subtask) throw notFound();
 
@@ -862,6 +914,26 @@ const updateSubtask = async (
     metadata: { taskId, updatedFields: Object.keys(payload) },
   });
 
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: subtask.task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      updated.assigneeId,
+      subtask.task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: updated.isCompleted ? "SUBTASK_COMPLETED" : "SUBTASK_UPDATED",
+    title: updated.isCompleted ? "Subtask completed" : "Subtask updated",
+    message: `Subtask "${updated.title}" was updated.`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${subtask.task.projectId}/tasks/${taskId}`,
+  });
+
   return updated;
 };
 
@@ -886,7 +958,8 @@ const toggleSubtask = async (
       id: true,
       title: true,
       isCompleted: true,
-      task: { select: { projectId: true } },
+      assigneeId: true,
+      task: { select: { projectId: true, assigneeId: true } },
     },
   });
   if (!subtask) throw notFound();
@@ -906,6 +979,26 @@ const toggleSubtask = async (
     entityId: subtaskId,
     description: `${updated.isCompleted ? "Completed" : "Reopened"} subtask "${subtask.title}"`,
     metadata: { taskId, isCompleted: updated.isCompleted },
+  });
+
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: subtask.task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      updated.assigneeId,
+      subtask.task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: updated.isCompleted ? "SUBTASK_COMPLETED" : "SUBTASK_UPDATED",
+    title: updated.isCompleted ? "Subtask completed" : "Subtask reopened",
+    message: `${updated.isCompleted ? "Completed" : "Reopened"} subtask "${subtask.title}".`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${subtask.task.projectId}/tasks/${taskId}`,
   });
 
   return updated;

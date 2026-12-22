@@ -11,13 +11,14 @@ export interface ICreateNotificationInput {
   message: string;
   entityType?: string;
   entityId?: string;
+  link?: string;
 }
 
 /**
- * Best-effort notification writer and Socket.IO emitter.
- * Deduplicates recipients, excludes the actor, and never throws so primary mutations stay safe.
+ * Batch notification writer and Socket.IO emitter.
+ * Deduplicates recipients, excludes the actor, bulk-inserts rows, and never throws.
  */
-export const createAndEmitNotifications = async (
+export const notifyMany = async (
   input: ICreateNotificationInput,
 ): Promise<void> => {
   try {
@@ -31,36 +32,42 @@ export const createAndEmitNotifications = async (
 
     if (uniqueRecipients.length === 0) return;
 
-    const created = await Promise.all(
-      uniqueRecipients.map((userId) =>
-        prisma.notification.create({
-          data: {
-            organizationId: input.organizationId,
-            userId,
-            actorId: input.actorId ?? null,
-            type: input.type,
-            title: input.title,
-            message: input.message,
-            entityType: input.entityType ?? null,
-            entityId: input.entityId ?? null,
-          },
-          include: {
-            actor: {
-              select: { id: true, name: true, avatar: true },
-            },
-          },
-        }),
-      ),
-    );
+    const [created, actor] = await Promise.all([
+      prisma.notification.createManyAndReturn({
+        data: uniqueRecipients.map((userId) => ({
+          organizationId: input.organizationId,
+          userId,
+          actorId: input.actorId ?? null,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          entityType: input.entityType ?? null,
+          entityId: input.entityId ?? null,
+        })),
+      }),
+      input.actorId
+        ? prisma.user.findUnique({
+            where: { id: input.actorId },
+            select: { id: true, name: true, avatar: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
     for (const notification of created) {
-      emitToUser(notification.userId, "notification:new", notification);
+      emitToUser(notification.userId, "notification:new", {
+        ...notification,
+        actor,
+        ...(input.link ? { link: input.link } : {}),
+      });
     }
   } catch (error) {
     logger.warn("Failed to create/emit notification:", error);
   }
 };
 
+export const createAndEmitNotifications = notifyMany;
+
 export const NotificationServices = {
+  notifyMany,
   createAndEmitNotifications,
 };

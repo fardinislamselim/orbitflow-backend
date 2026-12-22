@@ -5,6 +5,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { formatTimestamp } from "@/app/utils/formatTimestamp";
 import { generateToken } from "@/app/utils/jwt";
@@ -246,6 +247,23 @@ const sendInvitation = async (
     },
   });
 
+  const existingInvitedUser = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true },
+  });
+  if (existingInvitedUser) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [existingInvitedUser.id],
+      actorId: inviterId,
+      type: "INVITATION_RECEIVED",
+      title: `Invited to ${organization.name}`,
+      message: `${inviter.name} invited you to join ${organization.name} as ${payload.role}.`,
+      entityType: "INVITATION",
+      entityId: invitation.id,
+    });
+  }
+
   return invitation;
 };
 
@@ -363,6 +381,7 @@ const acceptInvitation = async (
         workspaceId: true,
         email: true,
         role: true,
+        invitedBy: true,
         status: true,
         expiresAt: true,
         acceptedAt: true,
@@ -526,6 +545,7 @@ const acceptInvitation = async (
       user,
       isNewUser,
       role: invitation.role,
+      invitedBy: invitation.invitedBy,
       organization: invitation.organization,
       workspace: invitation.workspace,
     };
@@ -544,6 +564,41 @@ const acceptInvitation = async (
       workspaceId: result.workspace?.id ?? null,
     },
   });
+
+  const orgAdmins = await prisma.organizationMember.findMany({
+    where: {
+      organizationId: result.organization.id,
+      role: OrganizationRole.ORG_ADMIN,
+      status: MemberStatus.ACTIVE,
+    },
+    select: { userId: true },
+  });
+
+  await Promise.all([
+    NotificationServices.createAndEmitNotifications({
+      organizationId: result.organization.id,
+      recipientIds: [
+        result.invitedBy,
+        ...orgAdmins.map((admin) => admin.userId),
+      ],
+      actorId: result.user.id,
+      type: "MEMBER_JOINED",
+      title: "New member joined",
+      message: `${result.user.name} (${result.user.email}) joined ${result.organization.name} as ${result.role}.`,
+      entityType: "ORGANIZATION",
+      entityId: result.organization.id,
+    }),
+    NotificationServices.createAndEmitNotifications({
+      organizationId: result.organization.id,
+      recipientIds: [result.user.id],
+      actorId: result.invitedBy,
+      type: "INVITATION_ACCEPTED",
+      title: `Welcome to ${result.organization.name}`,
+      message: `You joined ${result.organization.name} as ${result.role}.`,
+      entityType: "ORGANIZATION",
+      entityId: result.organization.id,
+    }),
+  ]);
 
   if (!result.isNewUser) {
     return {

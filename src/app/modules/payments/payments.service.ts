@@ -4,10 +4,12 @@ import config from "@/app/config";
 import { ERROR_CODES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   MemberStatus,
+  OrganizationRole,
   PlanTier,
   SubscriptionStatus,
 } from "@/generated/prisma/enums";
@@ -77,6 +79,32 @@ function extractSubscriptionPeriod(sub: Stripe.Subscription): {
     currentPeriodEnd:
       typeof endSec === "number" ? new Date(endSec * 1000) : null,
   };
+}
+
+async function notifyOrgAdminsBilling(params: {
+  organizationId: string;
+  type: string;
+  title: string;
+  message: string;
+}) {
+  const admins = await prisma.organizationMember.findMany({
+    where: {
+      organizationId: params.organizationId,
+      role: OrganizationRole.ORG_ADMIN,
+      status: MemberStatus.ACTIVE,
+    },
+    select: { userId: true },
+  });
+
+  await NotificationServices.createAndEmitNotifications({
+    organizationId: params.organizationId,
+    recipientIds: admins.map((a) => a.userId),
+    type: params.type,
+    title: params.title,
+    message: params.message,
+    entityType: "SUBSCRIPTION",
+    entityId: params.organizationId,
+  });
 }
 
 async function activateProSubscription(params: {
@@ -517,6 +545,13 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: false,
           });
+          await notifyOrgAdminsBilling({
+            organizationId: orgId,
+            type: "PRO_PLAN_ACTIVATED",
+            title: "PRO plan activated",
+            message:
+              "Your organization subscription is now active on the OrbitFlow PRO plan.",
+          });
         }
         break;
       }
@@ -553,6 +588,16 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
           typeof sub.customer === "string" ? sub.customer : sub.customer.id;
         stripeSubscriptionId = sub.id;
 
+        const matchingSubs = await prisma.subscription.findMany({
+          where: {
+            OR: [
+              { stripeSubscriptionId: sub.id },
+              { stripeCustomerId },
+            ],
+          },
+          select: { organizationId: true },
+        });
+
         await prisma.subscription.updateMany({
           where: {
             OR: [
@@ -568,6 +613,18 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
             ...PLAN_LIMITS.FREE,
           },
         });
+
+        await Promise.all(
+          matchingSubs.map((s) =>
+            notifyOrgAdminsBilling({
+              organizationId: s.organizationId,
+              type: "SUBSCRIPTION_DOWNGRADED",
+              title: "Subscription downgraded to FREE",
+              message:
+                "Your organization PRO subscription ended and was downgraded to the FREE plan.",
+            }),
+          ),
+        );
         break;
       }
 
@@ -582,6 +639,16 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
           typeof parentSub === "string" ? parentSub : (parentSub?.id ?? null);
 
         if (stripeSubscriptionId || stripeCustomerId) {
+          const matchingSubs = await prisma.subscription.findMany({
+            where: {
+              OR: [
+                ...(stripeSubscriptionId ? [{ stripeSubscriptionId }] : []),
+                ...(stripeCustomerId ? [{ stripeCustomerId }] : []),
+              ],
+            },
+            select: { organizationId: true },
+          });
+
           await prisma.subscription.updateMany({
             where: {
               OR: [
@@ -593,6 +660,18 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
               status: SubscriptionStatus.PAST_DUE,
             },
           });
+
+          await Promise.all(
+            matchingSubs.map((s) =>
+              notifyOrgAdminsBilling({
+                organizationId: s.organizationId,
+                type: "PAYMENT_FAILED",
+                title: "Subscription payment failed",
+                message:
+                  "A recent subscription invoice payment failed. Please update your billing method.",
+              }),
+            ),
+          );
         }
         break;
       }

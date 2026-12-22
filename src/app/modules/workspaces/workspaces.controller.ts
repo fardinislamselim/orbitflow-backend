@@ -83,6 +83,7 @@ const assignWorkspaceMember = catchAsync(
 			req.organizationId!,
 			workspaceId,
 			req.body,
+			{ id: req.user!.id, name: req.user!.name },
 		);
 
 		sendResponse(res, {
@@ -102,6 +103,7 @@ const removeWorkspaceMember = catchAsync(
 			req.organizationId!,
 			workspaceId,
 			userId,
+			req.user!.id,
 		);
 
 		sendResponse(res, {

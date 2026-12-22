@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import { getIO } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import {
@@ -489,6 +490,17 @@ export const updateMemberRole = async (
 		`Your role in ${updated.organizationName} was updated`,
 	);
 
+	await NotificationServices.createAndEmitNotifications({
+		organizationId,
+		recipientIds: [targetUserId],
+		actorId: actor.userId,
+		type: "MEMBER_ROLE_UPDATED",
+		title: "Organization role updated",
+		message: `Your role in ${updated.organizationName} was updated to ${role}.`,
+		entityType: "ORGANIZATION",
+		entityId: organizationId,
+	});
+
 	return updated.membership;
 };
 
@@ -623,6 +635,38 @@ export const removeOrganizationMember = async (
 		removed.targetUser.email,
 		`Removed from ${removed.organizationName}`,
 	);
+
+	const orgAdmins = await prisma.organizationMember.findMany({
+		where: {
+			organizationId,
+			role: OrganizationRole.ORG_ADMIN,
+			status: MemberStatus.ACTIVE,
+		},
+		select: { userId: true },
+	});
+
+	await Promise.all([
+		NotificationServices.notifyMany({
+			organizationId,
+			recipientIds: [targetUserId],
+			actorId: actor.userId,
+			type: "MEMBER_REMOVED",
+			title: "Removed from organization",
+			message: `You were removed from ${removed.organizationName}.`,
+			entityType: "ORGANIZATION",
+			entityId: organizationId,
+		}),
+		NotificationServices.notifyMany({
+			organizationId,
+			recipientIds: orgAdmins.map((a) => a.userId),
+			actorId: actor.userId,
+			type: "MEMBER_REMOVED",
+			title: "Member removed",
+			message: `${removed.targetUser.name} was removed from ${removed.organizationName}.`,
+			entityType: "ORGANIZATION",
+			entityId: organizationId,
+		}),
+	]);
 
 	return removed.membership;
 };

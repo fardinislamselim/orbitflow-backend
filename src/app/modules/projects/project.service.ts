@@ -3,6 +3,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { ColumnServices } from "@/app/modules/columns/column.service";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { Prisma } from "@/generated/prisma/client";
 import {
@@ -143,7 +144,7 @@ const findActiveProject = (
 			deletedAt: null,
 			...(user ? buildVisibilityScope(user) : {}),
 		},
-		select: { id: true, startDate: true, dueDate: true },
+		select: { id: true, name: true, startDate: true, dueDate: true },
 	});
 
 const createProject = async (
@@ -200,6 +201,32 @@ const createProject = async (
 			workspaceId: workspace.id,
 			status: created.status,
 		},
+	});
+
+	const [wsMembers, orgAdmins] = await Promise.all([
+		prisma.workspaceMember.findMany({
+			where: { workspaceId: workspace.id },
+			select: { userId: true },
+		}),
+		prisma.organizationMember.findMany({
+			where: { organizationId, role: "ORG_ADMIN", status: "ACTIVE" },
+			select: { userId: true },
+		}),
+	]);
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [
+			...wsMembers.map((m) => m.userId),
+			...orgAdmins.map((a) => a.userId),
+		],
+		actorId: user.id,
+		type: "PROJECT_CREATED",
+		title: "New project created",
+		message: `Project "${created.name}" was created.`,
+		entityType: "PROJECT",
+		entityId: created.id,
+		link: `/projects/${created.id}`,
 	});
 
 	return created;
@@ -370,6 +397,23 @@ const updateProject = async (
 		},
 	});
 
+	const projectMembers = await prisma.projectMember.findMany({
+		where: { projectId: updated.id },
+		select: { userId: true },
+	});
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: projectMembers.map((m) => m.userId),
+		actorId: actorId ?? null,
+		type: "PROJECT_UPDATED",
+		title: "Project updated",
+		message: `Project "${updated.name}" was updated (${updated.status}).`,
+		entityType: "PROJECT",
+		entityId: updated.id,
+		link: `/projects/${updated.id}`,
+	});
+
 	return updated;
 };
 
@@ -449,6 +493,18 @@ const addProjectMember = async (
 			memberUserId: payload.userId,
 			role: payload.role,
 		},
+	});
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [payload.userId],
+		actorId: actorId ?? null,
+		type: "PROJECT_MEMBER_ADDED",
+		title: "Added to project",
+		message: `You were added to "${project.name}" as ${payload.role}.`,
+		entityType: "PROJECT",
+		entityId: projectId,
+		link: `/projects/${projectId}`,
 	});
 
 	return createdMember;
