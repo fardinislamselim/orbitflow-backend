@@ -49,6 +49,12 @@ interface Config {
     apiKey: string;
     apiSecret: string;
   };
+
+  stripe: {
+    secretKey: string;
+    webhookSecret: string;
+    proPriceId: string;
+  };
 }
 
 const config: Config = {
@@ -91,6 +97,12 @@ const config: Config = {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
     apiKey: process.env.CLOUDINARY_API_KEY || "",
     apiSecret: process.env.CLOUDINARY_API_SECRET || "",
+  },
+
+  stripe: {
+    secretKey: process.env.STRIPE_SECRET_KEY?.trim() || "",
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || "",
+    proPriceId: process.env.STRIPE_PRO_PRICE_ID?.trim() || "",
   },
 };
 

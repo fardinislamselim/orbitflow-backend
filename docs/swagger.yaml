@@ -36,6 +36,8 @@ tags:
     description: Versioned client deliverables and approval/version-lock workflow
   - name: Activity Logs
     description: Organization and project scoped audit and activity logs
+  - name: Payments
+    description: Stripe subscription checkout, verification, billing history, customer portal, and webhook handling
 
 components:
   securitySchemes:
@@ -958,6 +960,132 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
+
   /auth/verify-reset-otp:
     post:
       tags: [Auth]
@@ -1141,6 +1269,132 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
+
   /invitations/accept:
     post:
       tags: [Invitations]
@@ -1287,6 +1541,132 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
     patch:
       tags: [Organizations]
       summary: Update an organization (ORG_ADMIN / SUPER_ADMIN)
@@ -1335,6 +1715,132 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
 
   /organizations/{orgId}/members/{userId}/role:
     patch:
@@ -1481,6 +1987,132 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
     patch:
       tags: [Workspaces]
       summary: Update a workspace (ORG_ADMIN / PROJECT_MANAGER)
@@ -2811,6 +3443,132 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
+
   /activity-logs/projects/{projectId}:
     get:
       tags: [Activity Logs]
@@ -2896,3 +3654,129 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /payments/subscription:
+    get:
+      tags: [Payments]
+      summary: Get organization subscription summary and active seat count
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Subscription summary fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/history:
+    get:
+      tags: [Payments]
+      summary: Get paginated Stripe invoice and billing history (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Billing history fetched successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Checkout Session for PRO subscription (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [FREE, PRO]
+      responses:
+        '200':
+          description: Checkout session created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a completed Stripe Checkout session for the active organization
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session verification result
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/portal:
+    post:
+      tags: [Payments]
+      summary: Create a Stripe Customer Portal session (ORG_ADMIN / SUPER_ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OrganizationIdHeader'
+      responses:
+        '200':
+          description: Customer Portal URL created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook receiver (raw body + stripe-signature header verification)
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook processed idempotently
+        '400':
+          description: Missing or invalid Stripe signature
