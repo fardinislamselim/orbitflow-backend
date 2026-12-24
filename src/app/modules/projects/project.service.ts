@@ -21,6 +21,7 @@ import type {
 	IUpdateProjectMemberPayload,
 	IUpdateProjectPayload,
 } from "./project.interface";
+import { startOfToday } from "./project.utils";
 
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
 	"CLIENT_APPROVER",
@@ -163,6 +164,7 @@ const createProject = async (
 	assertDateOrder(startDate, dueDate);
 
 	const created = await prisma.$transaction(async (tx) => {
+		await ColumnServices.lockWorkspace(tx, workspace.id);
 		const project = await tx.project.create({
 			data: {
 				organizationId,
@@ -203,9 +205,21 @@ const createProject = async (
 		},
 	});
 
+	// a new project has no clients yet, and its name must not reach other projects' clients
 	const [wsMembers, orgAdmins] = await Promise.all([
 		prisma.workspaceMember.findMany({
-			where: { workspaceId: workspace.id },
+			where: {
+				workspaceId: workspace.id,
+				user: {
+					organizationMembers: {
+						some: {
+							organizationId,
+							status: "ACTIVE",
+							role: { notIn: CLIENT_ORG_ROLES },
+						},
+					},
+				},
+			},
 			select: { userId: true },
 		}),
 		prisma.organizationMember.findMany({
@@ -304,7 +318,7 @@ const getProjectById = async (
 			where: {
 				...taskWhere,
 				status: { not: "DONE" },
-				dueDate: { lt: new Date() },
+				dueDate: { lt: startOfToday() },
 			},
 		}),
 		ColumnServices.getColumns(organizationId, projectId),
@@ -665,14 +679,14 @@ const getProjectTimeline = async (
 		},
 	});
 
-	const now = new Date();
+	const today = startOfToday();
 
 	return {
 		project,
 		tasks: tasks.map(({ dependencies, ...task }) => ({
 			...task,
 			isOverdue:
-				task.status !== "DONE" && Boolean(task.dueDate && task.dueDate < now),
+				task.status !== "DONE" && Boolean(task.dueDate && task.dueDate < today),
 			// blocked while anything it waits on is still open
 			isBlocked: dependencies.some(
 				(dependency) => dependency.dependsOnTask.status !== "DONE",
