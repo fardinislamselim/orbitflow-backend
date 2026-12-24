@@ -33,16 +33,40 @@ const workspaceSelect = {
 	description: true,
 	monthlyRetainerHours: true,
 	isArchived: true,
-	settings: true,
 	createdAt: true,
 	updatedAt: true,
 	_count: {
 		select: {
 			members: true,
-			projects: true,
+			projects: { where: { deletedAt: null } },
 		},
 	},
 } satisfies Prisma.WorkspaceSelect;
+
+// People who only see their own projects must not learn how many others exist.
+const workspaceSelectFor = (user: IWorkspaceUser) => {
+	const seesAllProjects =
+		user.isSuperAdmin ||
+		user.orgRole === OrganizationRole.ORG_ADMIN ||
+		user.orgRole === OrganizationRole.PROJECT_MANAGER;
+
+	return {
+		...workspaceSelect,
+		_count: {
+			select: {
+				members: true,
+				projects: {
+					where: {
+						deletedAt: null,
+						...(seesAllProjects
+							? {}
+							: { members: { some: { userId: user.id } } }),
+					},
+				},
+			},
+		},
+	} satisfies Prisma.WorkspaceSelect;
+};
 
 const toSlug = (value: string): string => {
 	const slug = value
@@ -202,7 +226,7 @@ export const listWorkspaces = async (
 	return prisma.workspace.findMany({
 		where,
 		orderBy: { createdAt: "desc" },
-		select: workspaceSelect,
+		select: workspaceSelectFor(user),
 	});
 };
 
@@ -218,7 +242,7 @@ export const getWorkspaceById = async (
 			...buildWorkspaceVisibilityWhere(user),
 		},
 		select: {
-			...workspaceSelect,
+			...workspaceSelectFor(user),
 			members: {
 				orderBy: { createdAt: "asc" },
 				select: {
@@ -433,20 +457,30 @@ export const removeWorkspaceMember = async (
 ) => {
 	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
-	const removed = await prisma.workspaceMember.deleteMany({
-		where: {
-			workspaceId,
-			organizationId,
-			userId: targetUserId,
-		},
+	// leaving the workspace also ends access to every project inside it
+	await prisma.$transaction(async (tx) => {
+		const removed = await tx.workspaceMember.deleteMany({
+			where: {
+				workspaceId,
+				organizationId,
+				userId: targetUserId,
+			},
+		});
+		if (removed.count === 0) {
+			throw new AppError(
+				httpStatus.NOT_FOUND,
+				"Workspace member not found.",
+				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
+		await tx.projectMember.deleteMany({
+			where: {
+				userId: targetUserId,
+				project: { workspaceId, organizationId },
+			},
+		});
 	});
-	if (removed.count === 0) {
-		throw new AppError(
-			httpStatus.NOT_FOUND,
-			"Workspace member not found.",
-			ERROR_CODES.NOT_FOUND,
-		);
-	}
 
 	await NotificationServices.notifyMany({
 		organizationId,
