@@ -6,9 +6,15 @@ import sendResponse from "@/app/utils/sendResponse";
 import { AnalyticsServices } from "./analytics.service";
 import { AnalyticsQueryZodSchema } from "./analytics.validation";
 
+const getUser = (req: Request) => ({ id: req.user!.id, role: req.orgRole });
+
 const getOverview = catchAsync(async (req: Request, res: Response) => {
   const query = AnalyticsQueryZodSchema.parse(req.query);
-  const data = await AnalyticsServices.getOverview(req.organizationId!, query);
+  const data = await AnalyticsServices.getOverview(
+    req.organizationId!,
+    query,
+    getUser(req),
+  );
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -20,7 +26,11 @@ const getOverview = catchAsync(async (req: Request, res: Response) => {
 
 const getWorkload = catchAsync(async (req: Request, res: Response) => {
   const query = AnalyticsQueryZodSchema.parse(req.query);
-  const data = await AnalyticsServices.getWorkload(req.organizationId!, query);
+  const data = await AnalyticsServices.getWorkload(
+    req.organizationId!,
+    query,
+    getUser(req),
+  );
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -35,6 +45,7 @@ const getApprovalTime = catchAsync(async (req: Request, res: Response) => {
   const data = await AnalyticsServices.getApprovalTime(
     req.organizationId!,
     query,
+    getUser(req),
   );
 
   sendResponse(res, {
