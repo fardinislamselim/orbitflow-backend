@@ -1,0 +1,868 @@
+openapi: 3.0.3
+info:
+  title: OrbitFlow API - Time Tracking & Team Capacity (sakebul, Dev 3)
+  version: 1.0.0
+  description: |
+    Dev 3 (branch `sakebul`): time entries, the start/stop timer, task and project totals,
+    the retainer burn-rate and the weekly team capacity heatmap.
+
+    Only the time-entries endpoints are listed here.
+
+    Every request needs:
+    - a logged-in user's access token: the `accessToken` cookie or `Authorization: Bearer <token>`
+    - the `x-organization-id` header with the active organization id
+
+    Roles are organization roles:
+    - Team roles (`ORG_ADMIN`, `ORG_MEMBER`, `PROJECT_MANAGER`, `TEAM_MEMBER`) can use every route except burn-rate.
+    - Manager roles (`ORG_ADMIN`, `PROJECT_MANAGER`) can also edit or delete anyone's entries and read the burn-rate.
+    - Client roles get `403` on every route.
+    - A `TEAM_MEMBER` only sees and logs time on projects they are a member of.
+    - A platform `SUPER_ADMIN` passes every check without a membership.
+
+    Data of another organization always returns `404`, never `403`.
+
+    Times are ISO 8601 with an offset (`2026-12-20T09:00:00+06:00` or `...Z`).
+    Durations are returned in seconds. Each user can have only one running timer.
+
+    Setup after pulling:
+    - run the migrations `20261220090000_add_time_entries` (table `time_entries`) and `20261221090000_enable_time_entries_rls` (row level security), then `prisma generate`
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Docker
+tags:
+  - name: Timer
+  - name: Time Entries
+  - name: Summaries
+  - name: Burn Rate
+  - name: Capacity
+
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+
+paths:
+  /time-entries/timer/current:
+    get:
+      tags: [Timer]
+      summary: The caller's running timer, or null (team roles)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Current timer fetched. `data` is `null` when no timer runs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Current timer fetched successfully.
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/TimeEntry'
+                        nullable: true
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /time-entries/timer/start:
+    post:
+      tags: [Timer]
+      summary: Start a timer on a task (team roles)
+      description: |
+        Starts now. Fails with `409` if the caller already has a running timer (on any task).
+        Parallel start calls for the same user are serialized, so only one timer is ever created.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartTimerRequest'
+      responses:
+        '201':
+          description: Timer started
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Timer started successfully.
+                      data:
+                        $ref: '#/components/schemas/TimeEntry'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Task not found, deleted, in another organization, or (TEAM_MEMBER) not on one of their projects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 404
+                error:
+                  code: NOT_FOUND
+                  message: Task not found in this organization.
+        '409':
+          description: A timer is already running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 409
+                error:
+                  code: DUPLICATE_ENTRY
+                  message: A timer is already running. Stop it first.
+                  details:
+                    - field: taskId
+                      issue: timer 7b1c... is running on task 3f2a...
+
+  /time-entries/timer/stop:
+    post:
+      tags: [Timer]
+      summary: Stop the caller's running timer (team roles)
+      description: |
+        Sets `endedAt` and `durationSeconds`. A timer left running longer than 24 hours is cut at 24 hours.
+        The body is optional; `description` replaces the note.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StopTimerRequest'
+      responses:
+        '200':
+          description: Timer stopped
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Timer stopped successfully.
+                      data:
+                        $ref: '#/components/schemas/TimeEntry'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No timer is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 404
+                error:
+                  code: NOT_FOUND
+                  message: No timer is running.
+
+  /time-entries:
+    post:
+      tags: [Time Entries]
+      summary: Log time manually (team roles)
+      description: |
+        Send `endedAt` or `durationMinutes`, not both.
+        The entry must be 1 minute to 24 hours long and cannot be in the future (60 seconds of clock drift is allowed).
+        The entry is saved with `isManual: true`.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTimeEntryRequest'
+            examples:
+              duration:
+                summary: Start time and minutes
+                value:
+                  taskId: 3f2a6c1e-8b7d-4e21-9a0f-1c2d3e4f5a6b
+                  startedAt: '2026-12-20T09:00:00+06:00'
+                  durationMinutes: 90
+                  description: Pricing API review
+                  isBillable: true
+              range:
+                summary: Start and end time
+                value:
+                  taskId: 3f2a6c1e-8b7d-4e21-9a0f-1c2d3e4f5a6b
+                  startedAt: '2026-12-20T09:00:00+06:00'
+                  endedAt: '2026-12-20T11:30:00+06:00'
+      responses:
+        '201':
+          description: Time entry logged
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Time entry logged successfully.
+                      data:
+                        $ref: '#/components/schemas/TimeEntry'
+        '400':
+          description: Validation failed (both or neither of endedAt/durationMinutes, future time, under 1 minute, over 24 hours)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 400
+                error:
+                  code: VALIDATION_ERROR
+                  message: Validation failed. Please check your input fields.
+                  details:
+                    - field: endedAt
+                      issue: an entry must be at least 1 minute long
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+
+    get:
+      tags: [Time Entries]
+      summary: List time entries, newest first (team roles)
+      description: |
+        Everyone in the organization's team can see the entries; a `TEAM_MEMBER` only sees entries
+        on projects they are a member of. `from` is inclusive and `to` is exclusive (on `startedAt`).
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: taskId, in: query, schema: { type: string, format: uuid } }
+        - { name: projectId, in: query, schema: { type: string, format: uuid } }
+        - { name: userId, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date-time }, example: '2026-12-14T00:00:00+06:00' }
+        - { name: to, in: query, schema: { type: string, format: date-time }, example: '2026-12-21T00:00:00+06:00' }
+      responses:
+        '200':
+          description: Time entries fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Time entries fetched successfully.
+                      meta:
+                        $ref: '#/components/schemas/Meta'
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TimeEntry'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /time-entries/{entryId}:
+    patch:
+      tags: [Time Entries]
+      summary: Edit a finished entry (own entry, or any entry for ORG_ADMIN / PROJECT_MANAGER)
+      description: |
+        Send at least one field. Changing `startedAt` or `endedAt` recomputes `durationSeconds`
+        with the same rules as a manual log. A running timer cannot be edited, only stopped.
+        `description: null` clears the note.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/EntryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTimeEntryRequest'
+      responses:
+        '200':
+          description: Time entry updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Time entry updated successfully.
+                      data:
+                        $ref: '#/components/schemas/TimeEntry'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/NotOwner' }
+        '404': { $ref: '#/components/responses/EntryNotFound' }
+        '409':
+          description: The entry is a running timer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 409
+                error:
+                  code: BAD_REQUEST
+                  message: A running timer can only be stopped, not edited.
+
+    delete:
+      tags: [Time Entries]
+      summary: Delete an entry (own entry, or any entry for ORG_ADMIN / PROJECT_MANAGER)
+      description: Hard delete. A running timer can be deleted too.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/EntryId'
+      responses:
+        '200':
+          description: Time entry deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Time entry deleted successfully.
+                      data:
+                        $ref: '#/components/schemas/IdOnly'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/NotOwner' }
+        '404': { $ref: '#/components/responses/EntryNotFound' }
+
+  /time-entries/tasks/{taskId}/summary:
+    get:
+      tags: [Summaries]
+      summary: Total time on a task (team roles)
+      description: A running timer counts the time so far (up to 24 hours).
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Task time summary fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Task time summary fetched successfully.
+                      data:
+                        $ref: '#/components/schemas/TaskTimeSummary'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+
+  /time-entries/projects/{projectId}/summary:
+    get:
+      tags: [Summaries]
+      summary: Total time on a project, by user and by task (team roles)
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - { name: from, in: query, description: Inclusive, on startedAt, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Exclusive, on startedAt, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Project time summary fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Project time summary fetched successfully.
+                      data:
+                        $ref: '#/components/schemas/ProjectTimeSummary'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Project not found, deleted, in another organization, or (TEAM_MEMBER) not one of their projects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                statusCode: 404
+                error:
+                  code: NOT_FOUND
+                  message: Project not found in this organization.
+
+  /time-entries/workspaces/{workspaceId}/burn-rate:
+    get:
+      tags: [Burn Rate]
+      summary: Retainer burn-rate of a workspace for one month (ORG_ADMIN, PROJECT_MANAGER)
+      description: |
+        Billable hours logged on the workspace's projects in the month, against the workspace's
+        `monthlyRetainerHours`. `projectedHours` is a straight-line forecast for the whole month.
+
+        Status:
+        - `NO_RETAINER`: the workspace has no retainer hours
+        - `OVER_BUDGET`: logged hours are above the retainer
+        - `AT_RISK`: the forecast is above the retainer
+        - `ON_TRACK`: otherwise
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: workspaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: month
+          in: query
+          description: Month as YYYY-MM. Default is the current month.
+          schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+        - $ref: '#/components/parameters/TzOffsetMinutes'
+      responses:
+        '200':
+          description: Retainer burn-rate fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Retainer burn-rate fetched successfully.
+                      data:
+                        $ref: '#/components/schemas/BurnRate'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/WorkspaceNotFound' }
+
+  /time-entries/capacity:
+    get:
+      tags: [Capacity]
+      summary: Weekly team capacity heatmap (team roles)
+      description: |
+        Hours per person per day for a 7-day window, against a weekly capacity of
+        `capacityHoursPerDay × 5` working days.
+
+        Rows are the organization's active team members (or, with `workspaceId`, the workspace's
+        members), plus anyone who logged time in the window. With `workspaceId` only time on that
+        workspace's projects counts.
+
+        Entries are placed on the day they started, in the caller's time zone (`tzOffsetMinutes`).
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: weekStart
+          in: query
+          description: First day of the 7-day window (the frontend sends a Monday). Default is Monday of the current week.
+          schema: { type: string, format: date, example: '2026-12-14' }
+        - name: workspaceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: capacityHoursPerDay
+          in: query
+          schema: { type: number, minimum: 1, maximum: 24, default: 8 }
+        - $ref: '#/components/parameters/TzOffsetMinutes'
+      responses:
+        '200':
+          description: Team capacity fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      message:
+                        example: Team capacity fetched successfully.
+                      data:
+                        $ref: '#/components/schemas/TeamCapacity'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/WorkspaceNotFound' }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    OrganizationId:
+      name: x-organization-id
+      in: header
+      required: true
+      description: Active organization id. Missing or not a uuid returns 400; not an active member returns 403.
+      schema: { type: string, format: uuid }
+    EntryId:
+      name: entryId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TzOffsetMinutes:
+      name: tzOffsetMinutes
+      in: query
+      description: Minutes ahead of UTC for the caller's day boundaries, e.g. 360 for Dhaka (UTC+6).
+      schema: { type: integer, minimum: -720, maximum: 840, default: 0, example: 360 }
+
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 400
+            error:
+              code: VALIDATION_ERROR
+              message: Validation failed. Please check your input fields.
+              details:
+                - field: x-organization-id
+                  issue: send the active organization id
+    Unauthenticated:
+      description: Token missing, invalid or expired (UNAUTHENTICATED, INVALID_TOKEN, TOKEN_EXPIRED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 401
+            error:
+              code: UNAUTHENTICATED
+              message: Authentication required. Please log in to continue.
+    Forbidden:
+      description: Not an active member of the organization (TENANT_ACCESS_DENIED) or the role is not allowed (FORBIDDEN)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            tenant:
+              value:
+                success: false
+                statusCode: 403
+                error:
+                  code: TENANT_ACCESS_DENIED
+                  message: You do not have access to this organization.
+            role:
+              value:
+                success: false
+                statusCode: 403
+                error:
+                  code: FORBIDDEN
+                  message: You do not have permission to perform this action.
+    NotOwner:
+      description: The role is not allowed, or the entry belongs to someone else and the caller is not ORG_ADMIN / PROJECT_MANAGER
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 403
+            error:
+              code: FORBIDDEN
+              message: You can only change your own time entries.
+    EntryNotFound:
+      description: Entry not found or in another organization
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 404
+            error:
+              code: NOT_FOUND
+              message: Time entry not found.
+    TaskNotFound:
+      description: Task not found, deleted, in another organization, or (TEAM_MEMBER) not on one of their projects
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 404
+            error:
+              code: NOT_FOUND
+              message: Task not found in this organization.
+    WorkspaceNotFound:
+      description: Workspace not found or in another organization
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            statusCode: 404
+            error:
+              code: NOT_FOUND
+              message: Workspace not found in this organization.
+
+  schemas:
+    SuccessResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string }
+
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        statusCode: { type: integer }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  issue: { type: string }
+            stack:
+              type: string
+              description: Development mode only
+
+    Meta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 3 }
+        totalPage: { type: integer, example: 1 }
+
+    IdOnly:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+
+    StartTimerRequest:
+      type: object
+      required: [taskId]
+      additionalProperties: false
+      properties:
+        taskId: { type: string, format: uuid }
+        description: { type: string, maxLength: 500, example: API endpoints }
+        isBillable: { type: boolean, default: true }
+
+    StopTimerRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        description: { type: string, maxLength: 500, example: Finished the endpoints }
+
+    CreateTimeEntryRequest:
+      type: object
+      required: [taskId, startedAt]
+      additionalProperties: false
+      description: Send endedAt or durationMinutes, not both.
+      properties:
+        taskId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time, example: '2026-12-20T09:00:00+06:00' }
+        endedAt: { type: string, format: date-time, example: '2026-12-20T10:30:00+06:00' }
+        durationMinutes: { type: integer, minimum: 1, maximum: 1440, example: 90 }
+        description: { type: string, maxLength: 500 }
+        isBillable: { type: boolean, default: true }
+
+    UpdateTimeEntryRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        description: { type: string, maxLength: 500, nullable: true }
+        isBillable: { type: boolean }
+      example:
+        description: Pricing API review (edited)
+        isBillable: false
+
+    TimeEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        description: { type: string, nullable: true, example: API endpoints }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true, description: null while the timer runs }
+        durationSeconds: { type: integer, nullable: true, description: null while the timer runs, example: 5400 }
+        isManual: { type: boolean, example: false }
+        isBillable: { type: boolean, example: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        isRunning: { type: boolean, example: false }
+        elapsedSeconds: { type: integer, description: durationSeconds, or the time so far for a running timer (max 24 hours), example: 5400 }
+        task:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, example: Build pricing API }
+        project:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, example: Acme Website }
+        user:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, example: Sakebul Islam }
+            avatar: { type: string, nullable: true }
+
+    UserTotal:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        name: { type: string }
+        totalSeconds: { type: integer, example: 25200 }
+
+    TaskTimeSummary:
+      type: object
+      properties:
+        taskId: { type: string, format: uuid }
+        totalSeconds: { type: integer, example: 162000 }
+        billableSeconds: { type: integer, example: 147600 }
+        entryCount: { type: integer, example: 6 }
+        runningCount: { type: integer, example: 0 }
+        byUser:
+          type: array
+          description: Highest first
+          items:
+            $ref: '#/components/schemas/UserTotal'
+
+    ProjectTimeSummary:
+      type: object
+      properties:
+        projectId: { type: string, format: uuid }
+        projectName: { type: string, example: Acme Website }
+        totalSeconds: { type: integer }
+        billableSeconds: { type: integer }
+        entryCount: { type: integer }
+        byUser:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserTotal'
+        byTask:
+          type: array
+          description: Highest first
+          items:
+            type: object
+            properties:
+              taskId: { type: string, format: uuid }
+              title: { type: string }
+              totalSeconds: { type: integer }
+
+    BurnRate:
+      type: object
+      properties:
+        workspaceId: { type: string, format: uuid }
+        workspaceName: { type: string, example: Acme Corp }
+        workspaceType: { type: string, enum: [INTERNAL, CLIENT] }
+        month: { type: string, example: '2026-12' }
+        retainerHours: { type: number, nullable: true, example: 120 }
+        loggedHours: { type: number, description: Billable hours this month, example: 86.5 }
+        nonBillableHours: { type: number, example: 12 }
+        remainingHours: { type: number, nullable: true, example: 33.5 }
+        burnPercent: { type: number, nullable: true, example: 72.08 }
+        monthElapsedPercent: { type: number, example: 62.37 }
+        projectedHours: { type: number, example: 138.69 }
+        status: { type: string, enum: [NO_RETAINER, ON_TRACK, AT_RISK, OVER_BUDGET], example: AT_RISK }
+        byProject:
+          type: array
+          description: Billable hours per project, highest first
+          items:
+            type: object
+            properties:
+              projectId: { type: string, format: uuid }
+              name: { type: string }
+              hours: { type: number }
+
+    CapacityRow:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        name: { type: string, example: Rafi }
+        email: { type: string, format: email }
+        avatar: { type: string, nullable: true }
+        dailySeconds:
+          type: array
+          description: 7 values, one per day of `days`
+          minItems: 7
+          maxItems: 7
+          items: { type: integer }
+          example: [28800, 34200, 36000, 32400, 30600, 7200, 0]
+        totalSeconds: { type: integer, example: 169200 }
+        capacitySeconds: { type: integer, description: capacityHoursPerDay × 5 × 3600, example: 144000 }
+        utilization: { type: number, description: Percent of capacity, one decimal, example: 117.5 }
+
+    TeamCapacity:
+      type: object
+      properties:
+        weekStart: { type: string, format: date, example: '2026-12-14' }
+        weekEnd: { type: string, format: date, example: '2026-12-20' }
+        days:
+          type: array
+          items: { type: string, format: date }
+          example: ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+        tzOffsetMinutes: { type: integer, example: 360 }
+        capacityHoursPerDay: { type: number, example: 8 }
+        workingDaysPerWeek: { type: integer, example: 5 }
+        members:
+          type: array
+          description: Most hours first, then by name
+          items:
+            $ref: '#/components/schemas/CapacityRow'
+        totals:
+          type: object
+          properties:
+            dailySeconds:
+              type: array
+              items: { type: integer }
+            totalSeconds: { type: integer }
+            capacitySeconds: { type: integer }
