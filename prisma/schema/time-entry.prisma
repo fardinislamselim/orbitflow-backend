@@ -1,0 +1,24 @@
+// Time tracking (Dev 3). One row per timer run or manual log.
+// endedAt and durationSeconds stay null while a timer is running.
+// The id columns have no Prisma relations yet, so no other model file has to change;
+// the time-entries service checks every id against the organization.
+model TimeEntry {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  taskId          String    @map("task_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  description     String?   @db.VarChar(500)
+  startedAt       DateTime  @map("started_at") @db.Timestamptz(6)
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+  durationSeconds Int?      @map("duration_seconds")
+  isManual        Boolean   @default(false) @map("is_manual")
+  isBillable      Boolean   @default(true) @map("is_billable")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([organizationId, userId, startedAt], map: "time_entries_org_user_started_idx")
+  @@index([organizationId, projectId, startedAt], map: "time_entries_org_project_started_idx")
+  @@index([taskId], map: "time_entries_task_id_idx")
+  @@map("time_entries")
+}
