@@ -162,7 +162,13 @@ const findActiveProjectWithWorkspace = (
 		},
 	});
 
-// Called inside the project create transaction to seed 6 default columns
+// Columns live in the workspace settings JSON, so writers must take turns.
+// Take this lock before inserting a project: the insert puts its own lock on the
+// workspace row, and two transactions upgrading that lock would deadlock.
+const lockWorkspace = (tx: Prisma.TransactionClient, workspaceId: string) =>
+	tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+
+// Called inside the project create transaction (after lockWorkspace) to seed 6 default columns
 const createDefaultColumns = async (
 	tx: Prisma.TransactionClient,
 	organizationId: string,
@@ -483,23 +489,13 @@ const deleteColumn = async (
 				});
 				if (!project) throw notFound();
 
-				// Block deletion if tasks exist in this column's status
-				if (target.statusKey) {
-					const taskCount = await tx.task.count({
-						where: {
-							projectId,
-							organizationId,
-							status: target.statusKey,
-							deletedAt: null,
-						},
-					});
-					if (taskCount > 0) {
-						throw invalidField(
-							"columnId",
-							`move the ${taskCount} task(s) out of this column first`,
-							httpStatus.CONFLICT,
-						);
-					}
+				// Tasks are placed by status, so a default column is the only home for its status
+				if (target.isDefault || target.statusKey) {
+					throw invalidField(
+						"columnId",
+						"default columns cannot be deleted",
+						httpStatus.CONFLICT,
+					);
 				}
 
 				const remaining = cols
@@ -524,6 +520,7 @@ const deleteColumn = async (
 };
 
 export const ColumnServices = {
+	lockWorkspace,
 	createDefaultColumns,
 	getColumns,
 	createColumn,
