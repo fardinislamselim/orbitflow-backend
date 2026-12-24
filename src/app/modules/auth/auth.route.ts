@@ -22,6 +22,21 @@ const authRateLimiter = rateLimit({
 	},
 });
 
+const loginRateLimiter = rateLimit({
+	windowMs: 15 * 60 * 1000,
+	limit: 5,
+	standardHeaders: "draft-8",
+	legacyHeaders: false,
+	message: {
+		success: false,
+		statusCode: 429,
+		error: {
+			code: "RATE_LIMIT_EXCEEDED",
+			message: "Too many login attempts. Please try again later.",
+		},
+	},
+});
+
 const router = Router();
 
 router.post(
@@ -81,7 +96,7 @@ router.patch(
 );
 router.post(
 	"/login",
-	authRateLimiter,
+	loginRateLimiter,
 	validateRequest(authValidations.loginSchema),
 	authControllers.login,
 );
