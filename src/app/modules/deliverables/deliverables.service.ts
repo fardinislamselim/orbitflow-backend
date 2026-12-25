@@ -76,6 +76,13 @@ const notFound = () =>
     ERROR_CODES.NOT_FOUND,
   );
 
+const forbidden = (message?: string) =>
+  new AppError(
+    httpStatus.FORBIDDEN,
+    message ?? MESSAGES.COMMON.FORBIDDEN,
+    ERROR_CODES.FORBIDDEN,
+  );
+
 const resolveFileMetadata = async (
   file?: Express.Multer.File,
   fileUrl?: string,
@@ -400,9 +407,11 @@ const reviewDeliverable = async (
       },
       select: {
         id: true,
+        createdBy: true,
+        projectId: true,
         versions: {
           orderBy: { versionNumber: "desc" },
-          select: { id: true, versionNumber: true },
+          select: { id: true, versionNumber: true, uploadedBy: true },
         },
       },
     });
@@ -419,6 +428,35 @@ const reviewDeliverable = async (
         "Review the latest version",
         ERROR_CODES.INVALID_STATUS_TRANSITION,
       );
+    }
+
+    // Authors cannot approve or request changes on their own work
+    if (
+      deliverable.createdBy === user.id ||
+      targetVersion.uploadedBy === user.id
+    ) {
+      throw forbidden("You cannot review your own deliverable.");
+    }
+
+    // Use the project-level role so an org CLIENT_APPROVER who is a project
+    // CLIENT_VIEWER (or any non-approver) cannot approve deliverables.
+    const projectMembership = await tx.projectMember.findUnique({
+      where: {
+        project_members_project_user_unique: {
+          projectId: deliverable.projectId,
+          userId: user.id,
+        },
+      },
+      select: { role: true },
+    });
+    if (projectMembership?.role === "CLIENT_VIEWER") {
+      throw forbidden("Client Viewers cannot review deliverables.");
+    }
+    const canReview =
+      user.role === "ORG_ADMIN" ||
+      projectMembership?.role === "CLIENT_APPROVER";
+    if (!canReview) {
+      throw forbidden("Only the project Client Approver can review deliverables.");
     }
 
     const existingApproval = await tx.approval.findFirst({

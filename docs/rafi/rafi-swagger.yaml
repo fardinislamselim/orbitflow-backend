@@ -1,0 +1,242 @@
+openapi: 3.0.3
+info:
+  title: OrbitFlow API - Payments, Files, Deliverables & Socket Access (rafi)
+  version: 1.0.0
+  description: |
+    Engineer 1 (branch `rafi`): Stripe billing safety, attachment visibility and
+    membership checks, magic-byte upload validation, deliverable approval rules,
+    and Socket.IO internal-room access.
+
+    This file documents the endpoints whose contract or behaviour changed.
+    Every authenticated request needs:
+    - the `accessToken` cookie or `Authorization: Bearer <token>`
+    - the `x-organization-id` header with the active organization id
+
+    Roles are organization roles. A platform `SUPER_ADMIN` bypasses membership
+    checks. Access to another organization's data returns `404`.
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Docker
+tags:
+  - name: Payments
+  - name: Attachments
+  - name: Deliverables
+  - name: Socket
+
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+
+paths:
+  /payments/checkout:
+    post:
+      tags: [Payments]
+      summary: Start PRO checkout or move to FREE (ORG_ADMIN / SUPER_ADMIN)
+      description: |
+        With `plan: PRO`, creates a Stripe Checkout Session.
+        With `plan: FREE`, cancels the active Stripe subscription first (ignoring
+        already-canceled / missing subscriptions), then downgrades the local
+        subscription to FREE, clears `stripeSubscriptionId`, keeps
+        `stripeCustomerId` for invoice history, and applies FREE limits.
+        If Stripe cancellation fails, the local plan is NOT downgraded.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: { type: string, enum: [FREE, PRO] }
+      responses:
+        '200':
+          description: Checkout URL (PRO) or FREE confirmation URL
+        '502':
+          description: Stripe cancellation failed; local plan unchanged
+
+  /payments/verify/{sessionId}:
+    get:
+      tags: [Payments]
+      summary: Verify a checkout session before restoring PRO
+      description: |
+        Retrieves the Stripe subscription referenced by the session and only
+        activates PRO when its status is `active` or `trialing`.
+        An old success link for a canceled subscription returns
+        `verified: false, plan: FREE, status: <stripe status>` and leaves the
+        subscription untouched.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+                  verified: { type: boolean }
+                  plan: { type: string, enum: [FREE, PRO] }
+                  status: { type: string, example: active }
+
+  /webhooks/stripe:
+    post:
+      tags: [Payments]
+      summary: Stripe webhook (signature verified)
+      description: |
+        - `checkout.session.completed`: fetches the subscription and activates
+          PRO only when it is `active` or `trialing` (delayed webhooks cannot
+          resurrect a canceled subscription).
+        - `customer.subscription.deleted`: matches the local subscription ONLY
+          by `stripeSubscriptionId` (never by `stripeCustomerId`, since one
+          customer can own multiple subscriptions), then downgrades to FREE and
+          notifies org admins.
+      responses:
+        '200':
+          description: Event accepted (or duplicate)
+
+  /attachments:
+    post:
+      tags: [Attachments]
+      summary: Upload a task or comment attachment
+      description: |
+        - Multipart field `file` (PNG, JPEG, WEBP, PDF, max 10 MB). The first
+          bytes of the file are sniffed and must match the declared MIME type;
+          an HTML file renamed to `image/png` is rejected with 400
+          `UNSUPPORTED_FILE_TYPE`.
+        - `CLIENT_VIEWER` cannot upload (403 `FORBIDDEN`).
+        - Everyone except `ORG_ADMIN` must be a member of the target project.
+        - Clients may only attach to CLIENT workspace projects they belong to.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                taskId: { type: string, format: uuid }
+                commentId: { type: string, format: uuid }
+                visibility:
+                  $ref: '#/components/schemas/AttachmentVisibility'
+                  default: INTERNAL
+      responses:
+        '201':
+          description: Attachment created, including its `visibility`
+        '400':
+          description: Missing/invalid target or unsupported file type
+        '403':
+          description: Client Viewer upload or non-member access
+        '404':
+          description: Target not found or outside the caller's projects
+
+    get:
+      tags: [Attachments]
+      summary: List attachments for a task or comment
+      description: |
+        - Everyone except `ORG_ADMIN` must be a member of the target project.
+        - Client roles receive only attachments with `visibility: CLIENT_VISIBLE`
+          (and for comment-linked files, only from `CLIENT_VISIBLE` comments).
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: taskId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: commentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Paginated attachments with real `visibility` value
+
+  /deliverables/{deliverableId}/review:
+    patch:
+      tags: [Deliverables]
+      summary: Approve or request changes on the latest deliverable version
+      description: |
+        - Authors / uploaders of the deliverable cannot review their own work
+          (403 `FORBIDDEN`).
+        - The reviewer's **project role** is checked: a `CLIENT_VIEWER` cannot
+          approve; client org roles must be `CLIENT_APPROVER` on that project.
+          `ORG_ADMIN` may review unless explicitly a project `CLIENT_VIEWER`.
+        - A version that already has a decision still returns 409
+          `DELIVERABLE_ALREADY_DECIDED`.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: deliverableId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                versionId: { type: string, format: uuid }
+                status: { type: string, enum: [APPROVED, CHANGES_REQUESTED] }
+                feedback: { type: string, nullable: true }
+      responses:
+        '200':
+          description: Updated deliverable
+        '403':
+          description: Self-review or insufficient project role
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    OrganizationId:
+      name: x-organization-id
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    AttachmentVisibility:
+      type: string
+      enum: [INTERNAL, CLIENT_VISIBLE]
+      description: Defaults to INTERNAL; clients only see CLIENT_VISIBLE files.
+
+    SocketAccess:
+      type: object
+      description: |
+        Socket.IO access rules enforced in src/app/socket/index.ts:
+        - On connect: JWT accessToken must be present and `tokenVersion` must
+          match the user row in the database.
+        - `org:join`: active non-client org membership (SUPER_ADMIN bypasses).
+        - `project:join`: active org membership + `ProjectMember` row for staff
+          and clients; clients additionally need a CLIENT workspace.
+          `project:<id>:internal` is joined only by staff.
+        - `emitToProjectInternal`: re-checks each connected socket's current
+          org role and project membership before emitting internal comments.
+      properties:
+        rooms:
+          type: array
+          items: { type: string }
+          example: ["user:<id>", "org:<orgId>", "project:<projectId>", "project:<projectId>:internal"]

@@ -66,6 +66,17 @@ function mapStripeSubscriptionStatus(
   }
 }
 
+const isActiveStripeSubscriptionStatus = (status?: string | null): boolean =>
+  status === "active" || status === "trialing";
+
+const isMissingStripeResource = (error: unknown): boolean => {
+  const stripeError = error as { statusCode?: number; code?: string } | null;
+  return (
+    stripeError?.statusCode === 404 ||
+    stripeError?.code === "resource_missing"
+  );
+};
+
 function extractSubscriptionPeriod(sub: Stripe.Subscription): {
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
@@ -253,17 +264,49 @@ const createCheckoutSession = async (params: {
   const { organizationId, userId, userEmail, plan } = params;
 
   if (plan === PlanTier.FREE) {
+    const existing = await prisma.subscription.findUnique({
+      where: { organizationId },
+      select: { stripeSubscriptionId: true },
+    });
+
+    if (existing?.stripeSubscriptionId) {
+      const stripe = getStripeClient();
+      try {
+        const remoteSub = await stripe.subscriptions.retrieve(
+          existing.stripeSubscriptionId,
+        );
+        if (
+          remoteSub.status !== "canceled" &&
+          remoteSub.status !== "incomplete_expired"
+        ) {
+          await stripe.subscriptions.cancel(existing.stripeSubscriptionId);
+        }
+      } catch (error) {
+        // A subscription already deleted in Stripe needs no further cancellation
+        if (!isMissingStripeResource(error)) {
+          logger.error("Failed to cancel Stripe subscription:", error);
+          throw new AppError(
+            httpStatus.BAD_GATEWAY,
+            "Could not cancel your Stripe subscription. Please try again or manage it in the billing portal.",
+            ERROR_CODES.BAD_REQUEST,
+          );
+        }
+      }
+    }
+
     await prisma.subscription.upsert({
       where: { organizationId },
       create: {
         organizationId,
         plan: PlanTier.FREE,
-        status: SubscriptionStatus.ACTIVE,
+        status: SubscriptionStatus.CANCELED,
         ...PLAN_LIMITS.FREE,
       },
       update: {
         plan: PlanTier.FREE,
-        status: SubscriptionStatus.ACTIVE,
+        status: SubscriptionStatus.CANCELED,
+        stripeSubscriptionId: null,
+        cancelAtPeriodEnd: false,
         ...PLAN_LIMITS.FREE,
       },
     });
@@ -397,35 +440,72 @@ const verifyCheckoutSession = async (
     typeof session.customer === "string"
       ? session.customer
       : session.customer?.id;
-  const subObj =
+  const expandedSub =
     session.subscription && typeof session.subscription !== "string"
       ? session.subscription
       : null;
   const subscriptionId =
     typeof session.subscription === "string"
       ? session.subscription
-      : subObj?.id;
-  const period = subObj
-    ? extractSubscriptionPeriod(subObj)
-    : { currentPeriodStart: null, currentPeriodEnd: null };
+      : expandedSub?.id;
+
+  // An old success link must never restore PRO after the subscription was canceled.
+  let activeSub: Stripe.Subscription | null = null;
+  if (subscriptionId) {
+    try {
+      const freshSub = await stripe.subscriptions.retrieve(subscriptionId);
+      activeSub = isActiveStripeSubscriptionStatus(freshSub.status)
+        ? freshSub
+        : null;
+      if (!activeSub) {
+        return {
+          sessionId: session.id,
+          verified: false,
+          plan: PlanTier.FREE,
+          status: freshSub.status,
+        };
+      }
+    } catch (error) {
+      if (isMissingStripeResource(error)) {
+        return {
+          sessionId: session.id,
+          verified: false,
+          plan: PlanTier.FREE,
+          status: "canceled",
+        };
+      }
+      throw error;
+    }
+  } else if (expandedSub && isActiveStripeSubscriptionStatus(expandedSub.status)) {
+    activeSub = expandedSub;
+  }
+
+  if (!activeSub) {
+    return {
+      sessionId: session.id,
+      verified: false,
+      plan: PlanTier.FREE,
+      status: "canceled",
+    };
+  }
+
+  const period = extractSubscriptionPeriod(activeSub);
 
   await activateProSubscription({
     organizationId,
     stripeCustomerId: customerId ?? null,
-    stripeSubscriptionId: subscriptionId ?? null,
-    status: subObj
-      ? mapStripeSubscriptionStatus(subObj.status)
-      : SubscriptionStatus.ACTIVE,
+    stripeSubscriptionId: activeSub.id,
+    status: mapStripeSubscriptionStatus(activeSub.status),
     currentPeriodStart: period.currentPeriodStart,
     currentPeriodEnd: period.currentPeriodEnd,
-    cancelAtPeriodEnd: subObj?.cancel_at_period_end ?? false,
+    cancelAtPeriodEnd: activeSub.cancel_at_period_end ?? false,
   });
 
   return {
     sessionId: session.id,
     verified: true,
     plan: PlanTier.PRO,
-    status: "ACTIVE",
+    status: activeSub.status,
   };
 };
 
@@ -526,32 +606,38 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
             ? session.subscription
             : (session.subscription?.id ?? null);
 
-        if (orgId) {
-          let periodStart: Date | null = null;
-          let periodEnd: Date | null = null;
-          if (stripeSubscriptionId) {
+        if (orgId && stripeSubscriptionId) {
+          let activeSub: Stripe.Subscription | null = null;
+          try {
             const sub =
               await stripe.subscriptions.retrieve(stripeSubscriptionId);
-            const period = extractSubscriptionPeriod(sub);
-            periodStart = period.currentPeriodStart;
-            periodEnd = period.currentPeriodEnd;
+            if (isActiveStripeSubscriptionStatus(sub.status)) {
+              activeSub = sub;
+            }
+          } catch (error) {
+            if (!isMissingStripeResource(error)) throw error;
           }
-          await activateProSubscription({
-            organizationId: orgId,
-            stripeCustomerId,
-            stripeSubscriptionId,
-            status: SubscriptionStatus.ACTIVE,
-            currentPeriodStart: periodStart,
-            currentPeriodEnd: periodEnd,
-            cancelAtPeriodEnd: false,
-          });
-          await notifyOrgAdminsBilling({
-            organizationId: orgId,
-            type: "PRO_PLAN_ACTIVATED",
-            title: "PRO plan activated",
-            message:
-              "Your organization subscription is now active on the OrbitFlow PRO plan.",
-          });
+
+          // Delayed checkout webhooks must not resurrect a canceled subscription
+          if (activeSub) {
+            const period = extractSubscriptionPeriod(activeSub);
+            await activateProSubscription({
+              organizationId: orgId,
+              stripeCustomerId,
+              stripeSubscriptionId: activeSub.id,
+              status: mapStripeSubscriptionStatus(activeSub.status),
+              currentPeriodStart: period.currentPeriodStart,
+              currentPeriodEnd: period.currentPeriodEnd,
+              cancelAtPeriodEnd: activeSub.cancel_at_period_end ?? false,
+            });
+            await notifyOrgAdminsBilling({
+              organizationId: orgId,
+              type: "PRO_PLAN_ACTIVATED",
+              title: "PRO plan activated",
+              message:
+                "Your organization subscription is now active on the OrbitFlow PRO plan.",
+            });
+          }
         }
         break;
       }
@@ -588,23 +674,15 @@ const handleStripeWebhook = async (rawBody: Buffer, signature?: string) => {
           typeof sub.customer === "string" ? sub.customer : sub.customer.id;
         stripeSubscriptionId = sub.id;
 
+        // Match only by subscription ID: a customer can have multiple/old subscriptions
+        const deleteWhere = { stripeSubscriptionId: sub.id };
         const matchingSubs = await prisma.subscription.findMany({
-          where: {
-            OR: [
-              { stripeSubscriptionId: sub.id },
-              { stripeCustomerId },
-            ],
-          },
+          where: deleteWhere,
           select: { organizationId: true },
         });
 
         await prisma.subscription.updateMany({
-          where: {
-            OR: [
-              { stripeSubscriptionId: sub.id },
-              { stripeCustomerId },
-            ],
-          },
+          where: deleteWhere,
           data: {
             plan: PlanTier.FREE,
             status: SubscriptionStatus.CANCELED,
