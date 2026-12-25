@@ -1,4 +1,4 @@
-import { PlatformRole } from "@/generated/prisma/enums";
+import type { PlatformRole } from "@/generated/prisma/enums";
 
 export interface IRegister {
 	name: string;
@@ -12,6 +12,7 @@ export interface IPendingRegistration {
 	email: string;
 	avatar: string | null;
 	role: PlatformRole;
+	passwordHash: string | null;
 }
 
 export interface IVerifyEmail {

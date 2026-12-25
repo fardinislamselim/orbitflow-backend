@@ -50,7 +50,10 @@ const setPassword = catchAsync(async (req: Request, res: Response) => {
 });
 
 const login = catchAsync(async (req: Request, res: Response) => {
-	const result = await authServices.login(req.body);
+	const result = await authServices.login(
+		req.body,
+		req.ip ?? req.socket.remoteAddress ?? "unknown",
+	);
 
 	setAuthCookie(res, result.tokens);
 

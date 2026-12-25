@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import httpStatus from "http-status";
 import config from "@/app/config";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
@@ -624,7 +624,7 @@ const acceptInvitation = async (
       config.jwt.accessExpiresIn,
     ),
     generateToken(
-      jwtPayload,
+      { ...jwtPayload, jti: crypto.randomUUID() },
       config.jwt.refreshSecret,
       config.jwt.refreshExpiresIn,
     ),
