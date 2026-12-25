@@ -2,6 +2,8 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
+import { getIO } from "@/app/socket";
 import AppError from "@/app/utils/AppError";
 import {
 	deletePreviousImage,
@@ -226,7 +228,14 @@ export const getMyOrganizations = async (userId: string) => {
 	}));
 };
 
-export const getOrganizationById = async (organizationId: string) => {
+export const getOrganizationById = async (
+	organizationId: string,
+	orgRole?: OrganizationRole,
+) => {
+	const isClient =
+		orgRole === OrganizationRole.CLIENT_APPROVER ||
+		orgRole === OrganizationRole.CLIENT_VIEWER;
+
 	const organization = await prisma.organization.findUnique({
 		where: { id: organizationId },
 		select: {
@@ -244,7 +253,7 @@ export const getOrganizationById = async (organizationId: string) => {
 						select: {
 							id: true,
 							name: true,
-							email: true,
+							...(!isClient && { email: true }),
 							avatar: true,
 						},
 					},
@@ -341,11 +350,52 @@ export const updateOrganization = async (
 	});
 };
 
+const ROLE_RANK: Record<string, number> = {
+	SUPER_ADMIN: 100,
+	ORG_OWNER: 90,
+	ORG_ADMIN: 80,
+	ORG_MEMBER: 60,
+	PROJECT_MANAGER: 50,
+	TEAM_MEMBER: 40,
+	CLIENT_APPROVER: 20,
+	CLIENT_VIEWER: 10,
+};
+
+const getRoleRank = (role?: string | null): number =>
+	role ? (ROLE_RANK[role] ?? 0) : 0;
+
+interface IMemberMutationActor {
+	userId: string;
+	role?: OrganizationRole;
+	isSuperAdmin: boolean;
+}
+
 export const updateMemberRole = async (
 	organizationId: string,
 	targetUserId: string,
 	role: OrganizationRole,
+	actor: IMemberMutationActor,
 ) => {
+	if (targetUserId === actor.userId) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You cannot change your own role.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
+	const actorRank = actor.isSuperAdmin
+		? ROLE_RANK.SUPER_ADMIN
+		: getRoleRank(actor.role);
+
+	if (getRoleRank(role) >= actorRank) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You can only assign roles lower than your own.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
 	const updated = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
@@ -374,6 +424,14 @@ export const updateMemberRole = async (
 				httpStatus.NOT_FOUND,
 				"Organization member not found.",
 				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
+		if (getRoleRank(targetMember.role) >= actorRank) {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				"You can only change the role of members with a lower role than yours.",
+				ERROR_CODES.FORBIDDEN,
 			);
 		}
 
@@ -432,13 +490,37 @@ export const updateMemberRole = async (
 		`Your role in ${updated.organizationName} was updated`,
 	);
 
+	await NotificationServices.createAndEmitNotifications({
+		organizationId,
+		recipientIds: [targetUserId],
+		actorId: actor.userId,
+		type: "MEMBER_ROLE_UPDATED",
+		title: "Organization role updated",
+		message: `Your role in ${updated.organizationName} was updated to ${role}.`,
+		entityType: "ORGANIZATION",
+		entityId: organizationId,
+	});
+
 	return updated.membership;
 };
 
 export const removeOrganizationMember = async (
 	organizationId: string,
 	targetUserId: string,
+	actor: IMemberMutationActor,
 ) => {
+	if (targetUserId === actor.userId) {
+		throw new AppError(
+			httpStatus.FORBIDDEN,
+			"You cannot remove yourself from the organization.",
+			ERROR_CODES.FORBIDDEN,
+		);
+	}
+
+	const actorRank = actor.isSuperAdmin
+		? ROLE_RANK.SUPER_ADMIN
+		: getRoleRank(actor.role);
+
 	const removed = await runMembershipTransaction(async (tx) => {
 		const organization = await tx.organization.findUnique({
 			where: { id: organizationId },
@@ -470,6 +552,14 @@ export const removeOrganizationMember = async (
 			);
 		}
 
+		if (getRoleRank(targetMember.role) >= actorRank) {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				"You can only remove members with a lower role than yours.",
+				ERROR_CODES.FORBIDDEN,
+			);
+		}
+
 		if (
 			targetMember.status === MemberStatus.ACTIVE &&
 			targetMember.role === OrganizationRole.ORG_ADMIN
@@ -490,9 +580,21 @@ export const removeOrganizationMember = async (
 			}
 		}
 
-		// Clean up workspace memberships in this organization alongside org removal
+		// Clean up workspace, project memberships, and task assignments in this organization
 		await tx.workspaceMember.deleteMany({
 			where: { organizationId, userId: targetUserId },
+		});
+
+		await tx.projectMember.deleteMany({
+			where: {
+				userId: targetUserId,
+				project: { organizationId },
+			},
+		});
+
+		await tx.task.updateMany({
+			where: { organizationId, assigneeId: targetUserId },
+			data: { assigneeId: null },
 		});
 
 		const membership = await tx.organizationMember.delete({
@@ -518,6 +620,12 @@ export const removeOrganizationMember = async (
 		};
 	});
 
+	try {
+		getIO().in(`user:${targetUserId}`).disconnectSockets();
+	} catch {
+		// Socket.IO may not be initialized in standalone test runs
+	}
+
 	await sendEmailSafely(
 		"organizationMemberRemoved.ejs",
 		{
@@ -527,6 +635,38 @@ export const removeOrganizationMember = async (
 		removed.targetUser.email,
 		`Removed from ${removed.organizationName}`,
 	);
+
+	const orgAdmins = await prisma.organizationMember.findMany({
+		where: {
+			organizationId,
+			role: OrganizationRole.ORG_ADMIN,
+			status: MemberStatus.ACTIVE,
+		},
+		select: { userId: true },
+	});
+
+	await Promise.all([
+		NotificationServices.notifyMany({
+			organizationId,
+			recipientIds: [targetUserId],
+			actorId: actor.userId,
+			type: "MEMBER_REMOVED",
+			title: "Removed from organization",
+			message: `You were removed from ${removed.organizationName}.`,
+			entityType: "ORGANIZATION",
+			entityId: organizationId,
+		}),
+		NotificationServices.notifyMany({
+			organizationId,
+			recipientIds: orgAdmins.map((a) => a.userId),
+			actorId: actor.userId,
+			type: "MEMBER_REMOVED",
+			title: "Member removed",
+			message: `${removed.targetUser.name} was removed from ${removed.organizationName}.`,
+			entityType: "ORGANIZATION",
+			entityId: organizationId,
+		}),
+	]);
 
 	return removed.membership;
 };

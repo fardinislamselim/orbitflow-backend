@@ -59,44 +59,28 @@ const parseEndDate = (value: string): Date => {
 	return parsed;
 };
 
+const isAdminAuditViewer = (user: IActivityLogUser): boolean =>
+	user.isSuperAdmin || user.role === "ORG_ADMIN";
+
 const buildVisibilityScope = (
 	user: IActivityLogUser,
 	requestedVisibility?: ActivityVisibility,
 ): Prisma.ActivityLogWhereInput => {
-	if (user.isSuperAdmin) {
+	if (isAdminAuditViewer(user)) {
 		return requestedVisibility ? { visibility: requestedVisibility } : {};
 	}
 
 	if (CLIENT_ORG_ROLES.includes(user.role)) {
 		return {
 			visibility: ActivityVisibility.CLIENT_VISIBLE,
-			project: {
-				deletedAt: null,
-				workspace: { type: WorkspaceType.CLIENT },
-				members: { some: { userId: user.id } },
-			},
+			userId: user.id,
 		};
 	}
 
-	if (user.role === "TEAM_MEMBER") {
-		return {
-			...(requestedVisibility ? { visibility: requestedVisibility } : {}),
-			OR: [
-				{
-					project: {
-						deletedAt: null,
-						members: { some: { userId: user.id } },
-					},
-				},
-				{
-					projectId: null,
-					userId: user.id,
-				},
-			],
-		};
-	}
-
-	return requestedVisibility ? { visibility: requestedVisibility } : {};
+	return {
+		...(requestedVisibility ? { visibility: requestedVisibility } : {}),
+		userId: user.id,
+	};
 };
 
 const buildProjectAccessWhere = (
@@ -109,7 +93,7 @@ const buildProjectAccessWhere = (
 			members: { some: { userId: user.id } },
 		};
 	}
-	if (user.role === "TEAM_MEMBER") {
+	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
 		return {
 			members: { some: { userId: user.id } },
 		};
@@ -211,21 +195,34 @@ const getActivityLogs = async (
 				}
 			: undefined;
 
-	const where: Prisma.ActivityLogWhereInput = {
-		organizationId,
-		...buildVisibilityScope(user, query.visibility),
-		...(query.projectId && { projectId: query.projectId }),
-		...(query.entityType && { entityType: query.entityType }),
-		...(query.action && { action: query.action }),
-		...(query.userId && { userId: query.userId }),
-		...(createdAtFilter && { createdAt: createdAtFilter }),
-		...(query.searchTerm && {
+	const andConditions: Prisma.ActivityLogWhereInput[] = [
+		buildVisibilityScope(user, query.visibility),
+	];
+
+	if (query.searchTerm) {
+		andConditions.push({
 			OR: [
 				{ action: { contains: query.searchTerm, mode: "insensitive" } },
 				{ entityType: { contains: query.searchTerm, mode: "insensitive" } },
 				{ description: { contains: query.searchTerm, mode: "insensitive" } },
 			],
-		}),
+		});
+	}
+
+	const isOrgAdmin = isAdminAuditViewer(user);
+
+	const where: Prisma.ActivityLogWhereInput = {
+		organizationId,
+		AND: andConditions,
+		...(query.projectId && { projectId: query.projectId }),
+		...(query.entityType && { entityType: query.entityType }),
+		...(query.action && { action: query.action }),
+		...(!isOrgAdmin
+			? { userId: user.id }
+			: query.userId
+				? { userId: query.userId }
+				: {}),
+		...(createdAtFilter && { createdAt: createdAtFilter }),
 	};
 
 	const [data, total] = await Promise.all([

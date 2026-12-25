@@ -67,6 +67,7 @@ export const authGuard = (...requiredRoles: PlatformRole[]) => {
 					name: true,
 					role: true,
 					emailVerified: true,
+					tokenVersion: true,
 				},
 			});
 
@@ -74,6 +75,17 @@ export const authGuard = (...requiredRoles: PlatformRole[]) => {
 				throw new AppError(
 					httpStatus.UNAUTHORIZED,
 					MESSAGES.AUTH.UNAUTHENTICATED,
+					ERROR_CODES.UNAUTHENTICATED,
+				);
+			}
+
+			if (
+				typeof payload.tokenVersion !== "number" ||
+				payload.tokenVersion !== user.tokenVersion
+			) {
+				throw new AppError(
+					httpStatus.UNAUTHORIZED,
+					"Session ended",
 					ERROR_CODES.UNAUTHENTICATED,
 				);
 			}

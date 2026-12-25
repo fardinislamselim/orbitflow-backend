@@ -5,6 +5,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { formatTimestamp } from "@/app/utils/formatTimestamp";
 import { generateToken } from "@/app/utils/jwt";
@@ -246,6 +247,23 @@ const sendInvitation = async (
     },
   });
 
+  const existingInvitedUser = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true },
+  });
+  if (existingInvitedUser) {
+    await NotificationServices.createAndEmitNotifications({
+      organizationId,
+      recipientIds: [existingInvitedUser.id],
+      actorId: inviterId,
+      type: "INVITATION_RECEIVED",
+      title: `Invited to ${organization.name}`,
+      message: `${inviter.name} invited you to join ${organization.name} as ${payload.role}.`,
+      entityType: "INVITATION",
+      entityId: invitation.id,
+    });
+  }
+
   return invitation;
 };
 
@@ -363,6 +381,7 @@ const acceptInvitation = async (
         workspaceId: true,
         email: true,
         role: true,
+        invitedBy: true,
         status: true,
         expiresAt: true,
         acceptedAt: true,
@@ -401,8 +420,11 @@ const acceptInvitation = async (
         email: true,
         role: true,
         emailVerified: true,
+        tokenVersion: true,
       },
     });
+
+    let isNewUser = false;
 
     if (!user) {
       if (!payload.name || !payload.password) {
@@ -413,6 +435,7 @@ const acceptInvitation = async (
         );
       }
 
+      isNewUser = true;
       const hashedPassword = await generateHashPassword(payload.password);
       user = await tx.user.create({
         data: {
@@ -427,6 +450,7 @@ const acceptInvitation = async (
           email: true,
           role: true,
           emailVerified: true,
+          tokenVersion: true,
         },
       });
 
@@ -448,6 +472,29 @@ const acceptInvitation = async (
       },
       select: { id: true, status: true },
     });
+
+    if (!existingOrgMember || existingOrgMember.status !== MemberStatus.ACTIVE) {
+      const [subscription, activeMemberCount] = await Promise.all([
+        tx.subscription.findUnique({
+          where: { organizationId: invitation.organizationId },
+          select: { memberLimit: true },
+        }),
+        tx.organizationMember.count({
+          where: {
+            organizationId: invitation.organizationId,
+            status: MemberStatus.ACTIVE,
+          },
+        }),
+      ]);
+
+      if (activeMemberCount >= (subscription?.memberLimit ?? 5)) {
+        throw new AppError(
+          httpStatus.FORBIDDEN,
+          "Member limit reached",
+          ERROR_CODES.PLAN_QUOTA_EXCEEDED,
+        );
+      }
+    }
 
     if (existingOrgMember) {
       await tx.organizationMember.update({
@@ -496,31 +543,13 @@ const acceptInvitation = async (
 
     return {
       user,
+      isNewUser,
       role: invitation.role,
+      invitedBy: invitation.invitedBy,
       organization: invitation.organization,
       workspace: invitation.workspace,
     };
   });
-
-  const jwtPayload = {
-    userId: result.user.id,
-    email: result.user.email,
-    name: result.user.name,
-    role: result.user.role,
-  };
-
-  const [accessToken, refreshToken] = await Promise.all([
-    generateToken(
-      jwtPayload,
-      config.jwt.accessSecret,
-      config.jwt.accessExpiresIn,
-    ),
-    generateToken(
-      jwtPayload,
-      config.jwt.refreshSecret,
-      config.jwt.refreshExpiresIn,
-    ),
-  ]);
 
   await ActivityLogServices.recordActivity({
     organizationId: result.organization.id,
@@ -535,6 +564,71 @@ const acceptInvitation = async (
       workspaceId: result.workspace?.id ?? null,
     },
   });
+
+  const orgAdmins = await prisma.organizationMember.findMany({
+    where: {
+      organizationId: result.organization.id,
+      role: OrganizationRole.ORG_ADMIN,
+      status: MemberStatus.ACTIVE,
+    },
+    select: { userId: true },
+  });
+
+  await Promise.all([
+    NotificationServices.createAndEmitNotifications({
+      organizationId: result.organization.id,
+      recipientIds: [
+        result.invitedBy,
+        ...orgAdmins.map((admin) => admin.userId),
+      ],
+      actorId: result.user.id,
+      type: "MEMBER_JOINED",
+      title: "New member joined",
+      message: `${result.user.name} (${result.user.email}) joined ${result.organization.name} as ${result.role}.`,
+      entityType: "ORGANIZATION",
+      entityId: result.organization.id,
+    }),
+    NotificationServices.createAndEmitNotifications({
+      organizationId: result.organization.id,
+      recipientIds: [result.user.id],
+      actorId: result.invitedBy,
+      type: "INVITATION_ACCEPTED",
+      title: `Welcome to ${result.organization.name}`,
+      message: `You joined ${result.organization.name} as ${result.role}.`,
+      entityType: "ORGANIZATION",
+      entityId: result.organization.id,
+    }),
+  ]);
+
+  if (!result.isNewUser) {
+    return {
+      requiresLogin: true as const,
+      role: result.role,
+      organization: result.organization,
+      workspace: result.workspace,
+    };
+  }
+
+  const jwtPayload = {
+    userId: result.user.id,
+    email: result.user.email,
+    name: result.user.name,
+    role: result.user.role,
+    tokenVersion: result.user.tokenVersion,
+  };
+
+  const [accessToken, refreshToken] = await Promise.all([
+    generateToken(
+      jwtPayload,
+      config.jwt.accessSecret,
+      config.jwt.accessExpiresIn,
+    ),
+    generateToken(
+      jwtPayload,
+      config.jwt.refreshSecret,
+      config.jwt.refreshExpiresIn,
+    ),
+  ]);
 
   return {
     accessToken,

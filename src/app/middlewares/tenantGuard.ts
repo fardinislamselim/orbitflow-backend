@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import httpStatus from "http-status";
+import { z } from "zod";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import AppError from "@/app/utils/AppError";
@@ -17,11 +18,25 @@ export const tenantGuard = catchAsync(
 			);
 		}
 
-		const headerOrgId = req.headers["x-organization-id"];
-		const rawOrgId =
-			(typeof headerOrgId === "string" ? headerOrgId.trim() : undefined) ||
+		const headerOrgId =
+			typeof req.headers["x-organization-id"] === "string"
+				? req.headers["x-organization-id"].trim() || undefined
+				: undefined;
+		const routeOrgId =
 			(req.params.orgId as string | undefined) ||
-			(req.params.organizationId as string | undefined) ||
+			(req.params.organizationId as string | undefined);
+
+		if (routeOrgId && headerOrgId && routeOrgId !== headerOrgId) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				"Organization ID mismatch",
+				ERROR_CODES.BAD_REQUEST,
+			);
+		}
+
+		const rawOrgId =
+			routeOrgId ||
+			headerOrgId ||
 			(typeof req.query.organizationId === "string"
 				? req.query.organizationId
 				: undefined) ||
@@ -37,15 +52,47 @@ export const tenantGuard = catchAsync(
 			);
 		}
 
+		const parsedOrgId = z.uuid().safeParse(rawOrgId);
+		if (!parsedOrgId.success) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				"Invalid organization ID",
+				ERROR_CODES.BAD_REQUEST,
+			);
+		}
+
+		const organizationId = parsedOrgId.data;
+
+		const organization = await prisma.organization.findUnique({
+			where: { id: organizationId },
+			select: { id: true, isArchived: true },
+		});
+
+		if (!organization) {
+			throw new AppError(
+				httpStatus.NOT_FOUND,
+				MESSAGES.COMMON.NOT_FOUND,
+				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
 		if (req.user.role === PlatformRole.SUPER_ADMIN) {
-			req.organizationId = rawOrgId;
+			req.organizationId = organizationId;
 			return next();
+		}
+
+		if (organization.isArchived) {
+			throw new AppError(
+				httpStatus.FORBIDDEN,
+				"Organization is archived",
+				ERROR_CODES.FORBIDDEN,
+			);
 		}
 
 		const membership = await prisma.organizationMember.findUnique({
 			where: {
 				organizationId_userId: {
-					organizationId: rawOrgId,
+					organizationId,
 					userId: req.user.id,
 				},
 			},
@@ -60,7 +107,7 @@ export const tenantGuard = catchAsync(
 			);
 		}
 
-		req.organizationId = rawOrgId;
+		req.organizationId = organizationId;
 		req.orgRole = membership.role;
 		next();
 	},

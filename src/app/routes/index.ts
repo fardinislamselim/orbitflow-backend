@@ -17,6 +17,7 @@ import {
   TaskDependencyRoutes,
 } from "../modules/projects/project.route";
 import { TaskRoutes } from "../modules/tasks/tasks.route";
+import { TimeEntryRoutes } from "../modules/time-entries/time-entries.route";
 import { WorkspacesRoutes } from "../modules/workspaces/workspaces.route";
 import { HealthRoutes } from "./health.route";
 
@@ -91,6 +92,10 @@ const moduleRoutes: IModuleRoute[] = [
   {
     path: "/automations",
     route: AutomationRoutes,
+  },
+  {
+    path: "/time-entries",
+    route: TimeEntryRoutes,
   },
   {
     path: "/",

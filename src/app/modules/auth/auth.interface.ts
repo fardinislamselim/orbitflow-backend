@@ -3,14 +3,13 @@ import { PlatformRole } from "@/generated/prisma/enums";
 export interface IRegister {
 	name: string;
 	email: string;
-	password: string;
+	password?: string;
 }
 
 // Shape stored in Redis during registration, reused after OTP verification
 export interface IPendingRegistration {
 	name: string;
 	email: string;
-	password: string;
 	avatar: string | null;
 	role: PlatformRole;
 }
@@ -18,6 +17,19 @@ export interface IPendingRegistration {
 export interface IVerifyEmail {
 	email: string;
 	otp: string;
+}
+
+export interface ISetPassword {
+	email: string;
+	setupToken: string;
+	password: string;
+	confirmPassword: string;
+}
+
+export interface IRegistrationVerifiedSession {
+	userId: string;
+	email: string;
+	setupToken: string;
 }
 
 export interface ILogin {
@@ -31,6 +43,7 @@ export interface IJwtPayload {
 	email: string;
 	name: string;
 	role: PlatformRole;
+	tokenVersion: number;
 }
 
 export interface IForgotPassword {
@@ -44,6 +57,7 @@ export interface IVerifyResetOtp {
 
 export interface IResetPassword {
 	email: string;
+	resetToken: string;
 	password: string;
 	confirmPassword: string;
 }
@@ -52,6 +66,7 @@ export interface IResetPassword {
 export interface IResetSession {
 	userId: string;
 	email: string;
+	resetToken?: string;
 }
 
 export interface IUpdatePassword {

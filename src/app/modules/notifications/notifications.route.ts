@@ -10,6 +10,7 @@ import validateRequest from "@/app/middlewares/validateRequest";
 import AppError from "@/app/utils/AppError";
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
+import { NotificationServices } from "./notifications.service";
 
 const listNotificationsSchema = z.object({
   query: z.object({
@@ -88,7 +89,7 @@ router.get(
         total: number;
         totalPage: number;
       },
-      data,
+      data: await NotificationServices.attachLinks(req.organizationId!, data),
     });
   }),
 );

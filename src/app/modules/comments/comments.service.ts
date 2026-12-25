@@ -1,7 +1,7 @@
 import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
-import { emitToOrg, emitToProject } from "@/app/socket";
+import { emitToOrg, emitToProject, emitToProjectInternal } from "@/app/socket";
 import { NotificationServices } from "../notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
@@ -53,6 +53,7 @@ const assertTargetExists = async (
   projectId?: string,
 ) => {
   const isClient = CLIENT_ORG_ROLES.includes(user.role);
+  const isMember = user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER";
 
   if (taskId) {
     const task = await prisma.task.findFirst({
@@ -66,12 +67,18 @@ const assertTargetExists = async (
             workspace: { type: WorkspaceType.CLIENT },
             members: { some: { userId: user.id } },
           }),
+          ...(isMember && {
+            members: { some: { userId: user.id } },
+          }),
         },
       },
       select: { id: true, projectId: true },
     });
     if (!task) throw notFound();
-    return { projectId: projectId ?? task.projectId };
+    if (projectId && projectId !== task.projectId) {
+      throw notFound();
+    }
+    return { projectId: task.projectId };
   }
 
   if (projectId) {
@@ -82,6 +89,9 @@ const assertTargetExists = async (
         deletedAt: null,
         ...(isClient && {
           workspace: { type: WorkspaceType.CLIENT },
+          members: { some: { userId: user.id } },
+        }),
+        ...(isMember && {
           members: { some: { userId: user.id } },
         }),
       },
@@ -111,8 +121,16 @@ const createComment = async (
     : payload.visibility;
 
   if (payload.parentId) {
+    const isClient = CLIENT_ORG_ROLES.includes(user.role);
     const parent = await prisma.comment.findFirst({
-      where: { id: payload.parentId, organizationId, deletedAt: null },
+      where: {
+        id: payload.parentId,
+        organizationId,
+        deletedAt: null,
+        projectId: projectId ?? null,
+        taskId: payload.taskId ?? null,
+        ...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
+      },
       select: { id: true },
     });
     if (!parent) throw notFound();
@@ -131,9 +149,15 @@ const createComment = async (
     select: commentSelect,
   });
 
-  emitToOrg(organizationId, "comment:created", created);
-  if (created.projectId) {
-    emitToProject(created.projectId, "comment:created", created);
+  if (created.visibility === CommentVisibility.INTERNAL) {
+    if (created.projectId) {
+      emitToProjectInternal(created.projectId, "comment:created", created);
+    }
+  } else {
+    emitToOrg(organizationId, "comment:created", created);
+    if (created.projectId) {
+      emitToProject(created.projectId, "comment:created", created);
+    }
   }
 
   // Extract @mentions and notify matched active org members (never notify CLIENT users for INTERNAL comments)

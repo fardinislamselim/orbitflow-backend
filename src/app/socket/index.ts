@@ -1,6 +1,7 @@
 // Socket.IO server singleton bound to the HTTP server with credentialed CORS and JWT authentication
 import type { Server as HttpServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
+import { z } from "zod";
 import {
   MemberStatus,
   type OrganizationRole,
@@ -85,21 +86,28 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
     }
 
     socket.on("org:join", async (organizationId: unknown) => {
-      if (!userId || typeof organizationId !== "string" || !organizationId) {
-        return;
-      }
-      if (socketUser?.role === PlatformRole.SUPER_ADMIN) {
-        void socket.join(`org:${organizationId}`);
-        return;
-      }
-      const membership = await prisma.organizationMember.findUnique({
-        where: {
-          organizationId_userId: { organizationId, userId },
-        },
-        select: { status: true },
-      });
-      if (membership?.status === MemberStatus.ACTIVE) {
-        void socket.join(`org:${organizationId}`);
+      if (!userId) return;
+      const parsed = z.uuid().safeParse(organizationId);
+      if (!parsed.success) return;
+
+      const validOrgId = parsed.data;
+      try {
+        if (socketUser?.role === PlatformRole.SUPER_ADMIN) {
+          void socket.join(`org:${validOrgId}`);
+          return;
+        }
+        const membership = await prisma.organizationMember.findUnique({
+          where: {
+            organizationId_userId: { organizationId: validOrgId, userId },
+          },
+          select: { status: true, role: true },
+        });
+        if (!membership || membership.status !== MemberStatus.ACTIVE) return;
+        if (CLIENT_ROLES.includes(membership.role)) return;
+
+        void socket.join(`org:${validOrgId}`);
+      } catch (error) {
+        logger.warn("org:join failed", error);
       }
     });
 
@@ -110,50 +118,61 @@ export const initSocket = (server: HttpServer): SocketIOServer => {
     });
 
     socket.on("project:join", async (projectId: unknown) => {
-      if (!userId || typeof projectId !== "string" || !projectId) {
-        return;
-      }
-      const project = await prisma.project.findFirst({
-        where: { id: projectId, deletedAt: null },
-        select: {
-          id: true,
-          organizationId: true,
-          workspace: { select: { type: true } },
-          members: { where: { userId }, select: { id: true } },
-        },
-      });
-      if (!project) return;
+      if (!userId) return;
+      const parsed = z.uuid().safeParse(projectId);
+      if (!parsed.success) return;
 
-      if (socketUser?.role === PlatformRole.SUPER_ADMIN) {
-        void socket.join(`project:${projectId}`);
-        return;
-      }
-
-      const membership = await prisma.organizationMember.findUnique({
-        where: {
-          organizationId_userId: {
-            organizationId: project.organizationId,
-            userId,
+      const validProjectId = parsed.data;
+      try {
+        const project = await prisma.project.findFirst({
+          where: { id: validProjectId, deletedAt: null },
+          select: {
+            id: true,
+            organizationId: true,
+            workspace: { select: { type: true } },
+            members: { where: { userId }, select: { id: true } },
           },
-        },
-        select: { status: true, role: true },
-      });
-      if (!membership || membership.status !== MemberStatus.ACTIVE) return;
+        });
+        if (!project) return;
 
-      if (
-        CLIENT_ROLES.includes(membership.role) &&
-        (project.workspace.type !== WorkspaceType.CLIENT ||
-          project.members.length === 0)
-      ) {
-        return;
+        if (socketUser?.role === PlatformRole.SUPER_ADMIN) {
+          void socket.join(`project:${validProjectId}`);
+          void socket.join(`project:${validProjectId}:internal`);
+          return;
+        }
+
+        const membership = await prisma.organizationMember.findUnique({
+          where: {
+            organizationId_userId: {
+              organizationId: project.organizationId,
+              userId,
+            },
+          },
+          select: { status: true, role: true },
+        });
+        if (!membership || membership.status !== MemberStatus.ACTIVE) return;
+
+        if (
+          CLIENT_ROLES.includes(membership.role) &&
+          (project.workspace.type !== WorkspaceType.CLIENT ||
+            project.members.length === 0)
+        ) {
+          return;
+        }
+
+        void socket.join(`project:${validProjectId}`);
+        if (!CLIENT_ROLES.includes(membership.role)) {
+          void socket.join(`project:${validProjectId}:internal`);
+        }
+      } catch (error) {
+        logger.warn("project:join failed", error);
       }
-
-      void socket.join(`project:${projectId}`);
     });
 
     socket.on("project:leave", (projectId: unknown) => {
       if (typeof projectId === "string" && projectId) {
         void socket.leave(`project:${projectId}`);
+        void socket.leave(`project:${projectId}:internal`);
       }
     });
 
@@ -201,4 +220,13 @@ export const emitToProject = (
 ): void => {
   if (!io) return;
   io.to(`project:${projectId}`).emit(event, payload);
+};
+
+export const emitToProjectInternal = (
+  projectId: string,
+  event: string,
+  payload: unknown,
+): void => {
+  if (!io) return;
+  io.to(`project:${projectId}:internal`).emit(event, payload);
 };

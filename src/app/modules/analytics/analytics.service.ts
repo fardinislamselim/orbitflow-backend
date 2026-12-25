@@ -1,9 +1,14 @@
+import httpStatus from "http-status";
+import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
+import { startOfToday } from "@/app/modules/projects/project.utils";
+import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   ApprovalStatus,
   DeliverableStatus,
   MemberStatus,
+  type OrganizationRole,
   ProjectStatus,
   TaskPriority,
   TaskStatus,
@@ -18,12 +23,56 @@ function resolveRangeStart(range: IAnalyticsQuery["range"]): Date | undefined {
   return start;
 }
 
-const getOverview = async (organizationId: string, query: IAnalyticsQuery) => {
+interface IAnalyticsUser {
+  id: string;
+  // undefined for SUPER_ADMIN, who has no role inside the organization
+  role?: OrganizationRole;
+}
+
+// Same rule as the project list: these roles only see projects they belong to.
+const buildProjectScope = (user: IAnalyticsUser): Prisma.ProjectWhereInput =>
+  user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER"
+    ? { members: { some: { userId: user.id } } }
+    : {};
+
+// 404 like the project page, so ids of other projects can't be probed
+const assertProjectVisible = async (
+  organizationId: string,
+  query: IAnalyticsQuery,
+  scope: Prisma.ProjectWhereInput,
+) => {
+  if (!query.projectId) return;
+  const project = await prisma.project.findFirst({
+    where: {
+      id: query.projectId,
+      organizationId,
+      deletedAt: null,
+      ...scope,
+    },
+    select: { id: true },
+  });
+  if (!project) {
+    throw new AppError(
+      httpStatus.NOT_FOUND,
+      MESSAGES.COMMON.NOT_FOUND,
+      ERROR_CODES.NOT_FOUND,
+    );
+  }
+};
+
+const getOverview = async (
+  organizationId: string,
+  query: IAnalyticsQuery,
+  user: IAnalyticsUser,
+) => {
   const rangeStart = resolveRangeStart(query.range);
+  const scope = buildProjectScope(user);
+  await assertProjectVisible(organizationId, query, scope);
 
   const projectWhere: Prisma.ProjectWhereInput = {
     organizationId,
     deletedAt: null,
+    ...scope,
     ...(query.workspaceId && { workspaceId: query.workspaceId }),
     ...(query.projectId && { id: query.projectId }),
   };
@@ -33,6 +82,7 @@ const getOverview = async (organizationId: string, query: IAnalyticsQuery) => {
     deletedAt: null,
     project: {
       deletedAt: null,
+      ...scope,
       ...(query.workspaceId && { workspaceId: query.workspaceId }),
     },
     ...(query.projectId && { projectId: query.projectId }),
@@ -50,12 +100,13 @@ const getOverview = async (organizationId: string, query: IAnalyticsQuery) => {
     },
     project: {
       deletedAt: null,
+      ...scope,
       ...(query.workspaceId && { workspaceId: query.workspaceId }),
     },
     ...(query.projectId && { projectId: query.projectId }),
   };
 
-  const now = new Date();
+  const today = startOfToday();
 
   const [
     totalProjects,
@@ -79,7 +130,7 @@ const getOverview = async (organizationId: string, query: IAnalyticsQuery) => {
       where: {
         ...taskWhere,
         status: { not: TaskStatus.DONE },
-        dueDate: { lt: now },
+        dueDate: { lt: today },
       },
     }),
     prisma.deliverable.count({ where: deliverableWhere }),
@@ -131,15 +182,29 @@ const getOverview = async (organizationId: string, query: IAnalyticsQuery) => {
   };
 };
 
-const getWorkload = async (organizationId: string, query: IAnalyticsQuery) => {
+const getWorkload = async (
+  organizationId: string,
+  query: IAnalyticsQuery,
+  user: IAnalyticsUser,
+) => {
   const rangeStart = resolveRangeStart(query.range);
-  const now = new Date();
+  const today = startOfToday();
+  const scope = buildProjectScope(user);
+  await assertProjectVisible(organizationId, query, scope);
 
   const members = await prisma.organizationMember.findMany({
     where: {
       organizationId,
       status: MemberStatus.ACTIVE,
       role: { notIn: ["CLIENT_APPROVER", "CLIENT_VIEWER"] },
+      // a scoped user only sees people they share a project with
+      ...(scope.members && {
+        user: {
+          projectMembers: {
+            some: { project: { organizationId, deletedAt: null, ...scope } },
+          },
+        },
+      }),
     },
     select: {
       userId: true,
@@ -154,6 +219,7 @@ const getWorkload = async (organizationId: string, query: IAnalyticsQuery) => {
       assigneeId: { not: null },
       project: {
         deletedAt: null,
+        ...scope,
         ...(query.workspaceId && { workspaceId: query.workspaceId }),
       },
       ...(query.projectId && { projectId: query.projectId }),
@@ -210,7 +276,7 @@ const getWorkload = async (organizationId: string, query: IAnalyticsQuery) => {
     if (
       task.status !== TaskStatus.DONE &&
       task.dueDate &&
-      task.dueDate < now
+      task.dueDate < today
     ) {
       entry.overdue += 1;
     }
@@ -224,8 +290,11 @@ const getWorkload = async (organizationId: string, query: IAnalyticsQuery) => {
 const getApprovalTime = async (
   organizationId: string,
   query: IAnalyticsQuery,
+  user: IAnalyticsUser,
 ) => {
   const rangeStart = resolveRangeStart(query.range);
+  const scope = buildProjectScope(user);
+  await assertProjectVisible(organizationId, query, scope);
 
   const approvals = await prisma.approval.findMany({
     where: {
@@ -233,6 +302,7 @@ const getApprovalTime = async (
         organizationId,
         project: {
           deletedAt: null,
+          ...scope,
           ...(query.workspaceId && { workspaceId: query.workspaceId }),
         },
         ...(query.projectId && { projectId: query.projectId }),

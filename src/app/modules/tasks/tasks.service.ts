@@ -10,6 +10,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import {
   MemberStatus,
   type OrganizationRole,
+  ProjectRole,
   TaskStatus,
   WorkspaceType,
 } from "@/generated/prisma/enums";
@@ -144,7 +145,7 @@ const buildTaskVisibilityScope = (user: ITaskUser): Prisma.TaskWhereInput => {
       },
     };
   }
-  if (user.role === "TEAM_MEMBER") {
+  if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
     return {
       project: {
         deletedAt: null,
@@ -160,8 +161,9 @@ const buildTaskVisibilityScope = (user: ITaskUser): Prisma.TaskWhereInput => {
 const assertActiveOrgMember = async (
   organizationId: string,
   userId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
 ) => {
-  const membership = await prisma.organizationMember.findUnique({
+  const membership = await client.organizationMember.findUnique({
     where: { organizationId_userId: { organizationId, userId } },
     select: { status: true },
   });
@@ -173,55 +175,97 @@ const assertActiveOrgMember = async (
   }
 };
 
+const ensureProjectMember = async (
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  projectId: string,
+  userId: string,
+) => {
+  await assertActiveOrgMember(organizationId, userId, tx);
+
+  await tx.projectMember.upsert({
+    where: {
+      project_members_project_user_unique: { projectId, userId },
+    },
+    create: {
+      projectId,
+      userId,
+      role: ProjectRole.MEMBER,
+    },
+    update: {},
+  });
+};
+
 const createTask = async (
   user: ITaskUser,
   organizationId: string,
   payload: ICreateTaskPayload,
 ) => {
-  const project = await prisma.project.findFirst({
-    where: { id: payload.projectId, organizationId, deletedAt: null },
-    select: { id: true },
-  });
-  if (!project) throw notFound();
-
-  if (payload.assigneeId) {
-    await assertActiveOrgMember(organizationId, payload.assigneeId);
-  }
-
   const startDate = toDate(payload.startDate);
   const dueDate = toDate(payload.dueDate);
   assertDateOrder(startDate, dueDate);
 
-  const position =
-    payload.position ??
-    ((
-      await prisma.task.aggregate({
-        where: {
-          projectId: payload.projectId,
-          organizationId,
-          status: payload.status,
-          deletedAt: null,
-        },
-        _max: { position: true },
-      })
-    )._max.position ?? -1) + 1;
+  const created = await prisma.$transaction(async (tx) => {
+    const isRestrictedMember =
+      user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER";
+    const isClient = CLIENT_ORG_ROLES.includes(user.role);
+    const project = await tx.project.findFirst({
+      where: {
+        id: payload.projectId,
+        organizationId,
+        deletedAt: null,
+        ...(isClient && {
+          workspace: { type: WorkspaceType.CLIENT },
+          members: { some: { userId: user.id } },
+        }),
+        ...(isRestrictedMember && {
+          members: { some: { userId: user.id } },
+        }),
+      },
+      select: { id: true },
+    });
+    if (!project) throw notFound();
 
-  const created = await prisma.task.create({
-    data: {
-      organizationId,
-      projectId: payload.projectId,
-      title: payload.title,
-      description: payload.description,
-      status: payload.status,
-      priority: payload.priority,
-      assigneeId: payload.assigneeId,
-      createdBy: user.id,
-      startDate,
-      dueDate,
-      completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
-      position,
-    },
-    select: taskListSelect,
+    if (payload.assigneeId) {
+      await ensureProjectMember(
+        tx,
+        organizationId,
+        payload.projectId,
+        payload.assigneeId,
+      );
+    }
+
+    const position =
+      payload.position ??
+      ((
+        await tx.task.aggregate({
+          where: {
+            projectId: payload.projectId,
+            organizationId,
+            status: payload.status,
+            deletedAt: null,
+          },
+          _max: { position: true },
+        })
+      )._max.position ?? -1) + 1;
+
+    return tx.task.create({
+      data: {
+        organizationId,
+        projectId: payload.projectId,
+        title: payload.title,
+        description: payload.description,
+        status: payload.status,
+        priority: payload.priority,
+        assigneeId: payload.assigneeId,
+        createdBy: user.id,
+        startDate,
+        dueDate,
+        completedAt: payload.status === TaskStatus.DONE ? new Date() : null,
+        position,
+      },
+      select: taskListSelect,
+    });
   });
 
   emitToProject(created.projectId, "task:created", created);
@@ -344,27 +388,31 @@ const updateTask = async (
   taskId: string,
   payload: IUpdateTaskPayload,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   if (!Object.keys(payload).length) {
     throw invalidField("body", "provide at least one field to update");
   }
 
   const existing = await prisma.task.findFirst({
-    where: { id: taskId, organizationId, deletedAt: null },
+    where: {
+      id: taskId,
+      organizationId,
+      deletedAt: null,
+      ...(user && buildTaskVisibilityScope(user)),
+    },
     select: {
       id: true,
       projectId: true,
       status: true,
+      priority: true,
       assigneeId: true,
+      createdBy: true,
       startDate: true,
       dueDate: true,
     },
   });
   if (!existing) throw notFound();
-
-  if (payload.assigneeId) {
-    await assertActiveOrgMember(organizationId, payload.assigneeId);
-  }
 
   const startDate = toDate(payload.startDate);
   const dueDate = toDate(payload.dueDate);
@@ -395,6 +443,15 @@ const updateTask = async (
   };
 
   const updated = await prisma.$transaction(async (tx) => {
+    if (payload.assigneeId) {
+      await ensureProjectMember(
+        tx,
+        organizationId,
+        existing.projectId,
+        payload.assigneeId,
+      );
+    }
+
     const result = await tx.task.updateMany({
       where: {
         id: taskId,
@@ -475,6 +532,33 @@ const updateTask = async (
     });
   }
 
+  if (
+    (payload.status !== undefined && payload.status !== existing.status) ||
+    (payload.priority !== undefined && payload.priority !== existing.priority)
+  ) {
+    const projectManagers = await prisma.projectMember.findMany({
+      where: { projectId: updated.projectId, role: "PROJECT_MANAGER" },
+      select: { userId: true },
+    });
+    await NotificationServices.notifyMany({
+      organizationId,
+      recipientIds: [
+        updated.assigneeId,
+        existing.createdBy,
+        ...projectManagers.map((m) => m.userId),
+      ],
+      actorId,
+      type:
+        updated.status === TaskStatus.DONE ? "TASK_COMPLETED" : "TASK_UPDATED",
+      title:
+        updated.status === TaskStatus.DONE ? "Task completed" : "Task updated",
+      message: `"${updated.title}" was updated (${updated.status} · ${updated.priority}).`,
+      entityType: "TASK",
+      entityId: updated.id,
+      link: `/projects/${updated.projectId}/tasks/${updated.id}`,
+    });
+  }
+
   return updated;
 };
 
@@ -482,9 +566,15 @@ const deleteTask = async (
   organizationId: string,
   taskId: string,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   const existing = await prisma.task.findFirst({
-    where: { id: taskId, organizationId, deletedAt: null },
+    where: {
+      id: taskId,
+      organizationId,
+      deletedAt: null,
+      ...(user && buildTaskVisibilityScope(user)),
+    },
     select: { id: true, projectId: true, title: true },
   });
   if (!existing) throw notFound();
@@ -519,11 +609,17 @@ const moveTask = async (
   taskId: string,
   payload: IMoveTaskPayload,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   let previousStatus: TaskStatus | undefined;
   const moved = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findFirst({
-      where: { id: taskId, organizationId, deletedAt: null },
+      where: {
+        id: taskId,
+        organizationId,
+        deletedAt: null,
+        ...(user && buildTaskVisibilityScope(user)),
+      },
       select: {
         id: true,
         projectId: true,
@@ -599,8 +695,10 @@ const moveTask = async (
             data: {
               status: payload.status,
               position: idx,
-              completedAt:
-                payload.status === TaskStatus.DONE ? new Date() : null,
+              ...(task.status !== payload.status && {
+                completedAt:
+                  payload.status === TaskStatus.DONE ? new Date() : null,
+              }),
               version: { increment: 1 },
             },
           });
@@ -683,10 +781,16 @@ const createSubtask = async (
   taskId: string,
   payload: ICreateSubtaskPayload,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   const task = await prisma.task.findFirst({
-    where: { id: taskId, organizationId, deletedAt: null },
-    select: { id: true, projectId: true },
+    where: {
+      id: taskId,
+      organizationId,
+      deletedAt: null,
+      ...(user && buildTaskVisibilityScope(user)),
+    },
+    select: { id: true, projectId: true, title: true, assigneeId: true },
   });
   if (!task) throw notFound();
 
@@ -725,6 +829,26 @@ const createSubtask = async (
     metadata: { taskId },
   });
 
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      subtask.assigneeId,
+      task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: "SUBTASK_CREATED",
+    title: "New subtask added",
+    message: `Subtask "${subtask.title}" was added to "${task.title}".`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${task.projectId}/tasks/${taskId}`,
+  });
+
   return subtask;
 };
 
@@ -734,6 +858,7 @@ const updateSubtask = async (
   subtaskId: string,
   payload: IUpdateSubtaskPayload,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   if (!Object.keys(payload).length) {
     throw invalidField("body", "provide at least one field to update");
@@ -743,9 +868,16 @@ const updateSubtask = async (
     where: {
       id: subtaskId,
       taskId,
-      task: { organizationId, deletedAt: null },
+      task: {
+        organizationId,
+        deletedAt: null,
+        ...(user && buildTaskVisibilityScope(user)),
+      },
     },
-    select: { id: true, task: { select: { projectId: true } } },
+    select: {
+      id: true,
+      task: { select: { projectId: true, assigneeId: true } },
+    },
   });
   if (!subtask) throw notFound();
 
@@ -782,6 +914,26 @@ const updateSubtask = async (
     metadata: { taskId, updatedFields: Object.keys(payload) },
   });
 
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: subtask.task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      updated.assigneeId,
+      subtask.task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: updated.isCompleted ? "SUBTASK_COMPLETED" : "SUBTASK_UPDATED",
+    title: updated.isCompleted ? "Subtask completed" : "Subtask updated",
+    message: `Subtask "${updated.title}" was updated.`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${subtask.task.projectId}/tasks/${taskId}`,
+  });
+
   return updated;
 };
 
@@ -790,18 +942,24 @@ const toggleSubtask = async (
   taskId: string,
   subtaskId: string,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   const subtask = await prisma.subTask.findFirst({
     where: {
       id: subtaskId,
       taskId,
-      task: { organizationId, deletedAt: null },
+      task: {
+        organizationId,
+        deletedAt: null,
+        ...(user && buildTaskVisibilityScope(user)),
+      },
     },
     select: {
       id: true,
       title: true,
       isCompleted: true,
-      task: { select: { projectId: true } },
+      assigneeId: true,
+      task: { select: { projectId: true, assigneeId: true } },
     },
   });
   if (!subtask) throw notFound();
@@ -823,6 +981,26 @@ const toggleSubtask = async (
     metadata: { taskId, isCompleted: updated.isCompleted },
   });
 
+  const projectManagers = await prisma.projectMember.findMany({
+    where: { projectId: subtask.task.projectId, role: "PROJECT_MANAGER" },
+    select: { userId: true },
+  });
+  await NotificationServices.notifyMany({
+    organizationId,
+    recipientIds: [
+      updated.assigneeId,
+      subtask.task.assigneeId,
+      ...projectManagers.map((m) => m.userId),
+    ],
+    actorId: actorId ?? null,
+    type: updated.isCompleted ? "SUBTASK_COMPLETED" : "SUBTASK_UPDATED",
+    title: updated.isCompleted ? "Subtask completed" : "Subtask reopened",
+    message: `${updated.isCompleted ? "Completed" : "Reopened"} subtask "${subtask.title}".`,
+    entityType: "TASK",
+    entityId: taskId,
+    link: `/projects/${subtask.task.projectId}/tasks/${taskId}`,
+  });
+
   return updated;
 };
 
@@ -831,12 +1009,17 @@ const deleteSubtask = async (
   taskId: string,
   subtaskId: string,
   actorId?: string,
+  user?: ITaskUser,
 ) => {
   const existing = await prisma.subTask.findFirst({
     where: {
       id: subtaskId,
       taskId,
-      task: { organizationId, deletedAt: null },
+      task: {
+        organizationId,
+        deletedAt: null,
+        ...(user && buildTaskVisibilityScope(user)),
+      },
     },
     select: { id: true, title: true, task: { select: { projectId: true } } },
   });

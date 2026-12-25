@@ -112,7 +112,7 @@ const buildVisibilityScope = (
       },
     };
   }
-  if (user.role === "TEAM_MEMBER") {
+  if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
     return {
       project: {
         deletedAt: null,
@@ -413,6 +413,14 @@ const reviewDeliverable = async (
       : deliverable.versions[0];
     if (!targetVersion) throw notFound();
 
+    if (targetVersion.id !== deliverable.versions[0].id) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        "Review the latest version",
+        ERROR_CODES.INVALID_STATUS_TRANSITION,
+      );
+    }
+
     const existingApproval = await tx.approval.findFirst({
       where: { versionId: targetVersion.id },
       select: { id: true },
@@ -479,9 +487,20 @@ const reviewDeliverable = async (
   });
 
   const isApproved = payload.status === "APPROVED";
-  await NotificationServices.createAndEmitNotifications({
+  const projectMembers = await prisma.projectMember.findMany({
+    where: {
+      projectId: reviewResult.updated.projectId,
+      role: { in: ["PROJECT_MANAGER", "MEMBER"] },
+    },
+    select: { userId: true },
+  });
+
+  await NotificationServices.notifyMany({
     organizationId,
-    recipientIds: [reviewResult.updated.createdBy],
+    recipientIds: [
+      reviewResult.updated.createdBy,
+      ...projectMembers.map((m) => m.userId),
+    ],
     actorId: user.id,
     type: isApproved
       ? "DELIVERABLE_APPROVED"
@@ -494,6 +513,7 @@ const reviewDeliverable = async (
       : `"${reviewResult.updated.title}" requires changes.`,
     entityType: "DELIVERABLE",
     entityId: reviewResult.updated.id,
+    link: `/projects/${reviewResult.updated.projectId}/deliverables`,
   });
 
   void triggerAutomations({

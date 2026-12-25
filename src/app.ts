@@ -8,6 +8,7 @@ import YAML from "yamljs";
 import config from "./app/config";
 import globalErrorHandler from "./app/middlewares/globalErrorHandler";
 import notFound from "./app/middlewares/notFound";
+import { paymentsControllers } from "./app/modules/payments/payments.controller";
 import routes from "./app/routes";
 
 const app: Application = express();
@@ -24,6 +25,13 @@ app.use(
 		credentials: true,
 	}),
 );
+// Stripe webhook requires the raw request body for signature verification (must be mounted before express.json).
+app.post(
+	"/api/v1/payments/webhook",
+	express.raw({ type: "application/json" }),
+	paymentsControllers.handleWebhook,
+);
+
 // Parse JSON/URL-encoded payloads and HTTP-only cookies
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

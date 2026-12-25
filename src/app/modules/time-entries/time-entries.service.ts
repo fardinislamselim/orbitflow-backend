@@ -101,16 +101,19 @@ const lockUserTimer = (
 ) =>
 	tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`time-entry:${organizationId}:${userId}`}))`;
 
-// Projects a team member may log on: TEAM_MEMBER only on projects they belong to.
+// Same rule as the project list: these roles only reach projects they belong to.
+const isProjectScoped = (user: ITimeUser) =>
+	user.role === OrganizationRole.TEAM_MEMBER ||
+	user.role === OrganizationRole.ORG_MEMBER;
+
+// Projects a user may log time on.
 const projectAccessWhere = (
 	organizationId: string,
 	user: ITimeUser,
 ): Prisma.ProjectWhereInput => ({
 	organizationId,
 	deletedAt: null,
-	...(user.role === OrganizationRole.TEAM_MEMBER
-		? { members: { some: { userId: user.id } } }
-		: {}),
+	...(isProjectScoped(user) ? { members: { some: { userId: user.id } } } : {}),
 });
 
 const findLoggableTask = async (
@@ -333,8 +336,8 @@ const listTimeEntries = async (
 			: {}),
 	};
 
-	// a TEAM_MEMBER only sees entries on projects they belong to
-	if (user.role === OrganizationRole.TEAM_MEMBER) {
+	// only entries on projects the user belongs to
+	if (isProjectScoped(user)) {
 		const memberProjects = await prisma.project.findMany({
 			where: projectAccessWhere(organizationId, user),
 			select: { id: true },

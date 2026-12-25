@@ -6,6 +6,7 @@ model User {
   avatar        String?      @db.Text
   emailVerified Boolean      @default(false) @map("email_verified")
   role          PlatformRole @default(USER)
+  tokenVersion  Int          @default(0) @map("token_version")
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
