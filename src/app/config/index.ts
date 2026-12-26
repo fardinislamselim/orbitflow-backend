@@ -55,6 +55,8 @@ interface Config {
     webhookSecret: string;
     proPriceId: string;
   };
+
+  geminiApiKey: string;
 }
 
 const config: Config = {
@@ -104,6 +106,8 @@ const config: Config = {
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || "",
     proPriceId: process.env.STRIPE_PRO_PRICE_ID?.trim() || "",
   },
+
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
 };
 
 export default config;

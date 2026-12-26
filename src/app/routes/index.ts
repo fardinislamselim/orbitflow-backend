@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { ActivityLogRoutes } from "../modules/activity-logs/activity-logs.route";
 import { AdminRoutes } from "../modules/admin/admin.route";
+import { AiRoutes } from "../modules/ai/ai.routes";
 import { AnalyticsRoutes } from "../modules/analytics/analytics.route";
 import { AutomationRoutes } from "../modules/automations/automations.route";
 import { AttachmentRoutes } from "../modules/attachments/attachments.route";
@@ -96,6 +97,10 @@ const moduleRoutes: IModuleRoute[] = [
   {
     path: "/time-entries",
     route: TimeEntryRoutes,
+  },
+  {
+    path: "/ai",
+    route: AiRoutes,
   },
   {
     path: "/",
