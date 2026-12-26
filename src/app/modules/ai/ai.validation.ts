@@ -33,4 +33,38 @@ export const commitDraftTasksSchema = z.object({
   }),
 });
 
+export const generateWeeklyReportDraftSchema = z.object({
+  body: z.object({
+    projectId: z.string().uuid("Invalid project ID"),
+    periodDays: z.number().int().min(1).max(30).optional().default(7),
+  }),
+});
+
+export const listWeeklyReportsSchema = z.object({
+  query: z.object({
+    projectId: z.string().uuid("Invalid project ID"),
+  }),
+});
+
+export const updateWeeklyReportSchema = z.object({
+  params: z.object({
+    reportId: z.string().uuid("Invalid report ID"),
+  }),
+  body: z.object({
+    title: z.string().trim().min(3).max(255).optional(),
+    summary: z.string().trim().min(10).max(4000).optional(),
+    completedHighlights: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+    inProgressItems: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+    nextSteps: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+    blockersForClient: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+  }),
+});
+
+export const approveAndSendWeeklyReportSchema = z.object({
+  params: z.object({
+    reportId: z.string().uuid("Invalid report ID"),
+  }),
+});
+
 export type IDraftTask = z.infer<typeof draftTaskItemSchema>;
+export type IUpdateWeeklyReport = z.infer<typeof updateWeeklyReportSchema>["body"];

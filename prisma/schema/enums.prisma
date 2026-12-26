@@ -156,3 +156,18 @@ enum AuthProvider {
 
   @@map("auth_providers")
 }
+
+enum AiFeatureType {
+  BRIEF_TO_TASKS
+  WEEKLY_REPORT
+
+  @@map("ai_feature_type")
+}
+
+enum WeeklyReportStatus {
+  DRAFT
+  APPROVED
+  SENT
+
+  @@map("weekly_report_status")
+}
