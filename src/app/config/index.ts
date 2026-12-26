@@ -57,6 +57,7 @@ interface Config {
   };
 
   geminiApiKey: string;
+  geminiModel: string;
 }
 
 const config: Config = {
@@ -108,6 +109,8 @@ const config: Config = {
   },
 
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
+  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
+  
 };
 
 export default config;

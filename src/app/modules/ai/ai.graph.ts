@@ -89,7 +89,7 @@ async function decomposeBrief(state: BriefGraphState) {
 
   const model = new ChatGoogleGenerativeAI({
     apiKey: config.geminiApiKey,
-    model: "gemini-2.5-flash",
+    model: config.geminiModel || "gemini-3.5-flash-lite",
     temperature: 0.2,
   });
 
