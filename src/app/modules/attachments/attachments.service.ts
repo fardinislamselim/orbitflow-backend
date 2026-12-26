@@ -5,6 +5,7 @@ import prisma from "@/app/lib/prisma";
 import AppError from "@/app/utils/AppError";
 import {
 	deletePreviousImage,
+	resolveCloudinaryResourceType,
 	uploadCloudinary,
 } from "@/app/utils/cloudinaryUtils";
 import type { Prisma } from "@/generated/prisma/client";
@@ -19,14 +20,11 @@ import type {
 	ICreateAttachmentPayload,
 } from "./attachments.interface";
 
-// TODO: Attachment.visibility field is not in prisma/schema/attachment.prisma.
-// Standalone task attachments do not have a direct visibility column yet;
-// client visibility filtering currently checks linked Comment.visibility when commentId is present.
-
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
 	"CLIENT_APPROVER",
 	"CLIENT_VIEWER",
 ];
+const ADMIN_ROLES: OrganizationRole[] = ["ORG_ADMIN"];
 const MANAGER_ROLES: OrganizationRole[] = ["ORG_ADMIN", "PROJECT_MANAGER"];
 
 const attachmentSelect = {
@@ -40,6 +38,7 @@ const attachmentSelect = {
 	publicId: true,
 	mimeType: true,
 	size: true,
+	visibility: true,
 	createdAt: true,
 	uploader: { select: { id: true, name: true, email: true, avatar: true } },
 } satisfies Prisma.AttachmentSelect;
@@ -58,6 +57,15 @@ const notFound = () =>
 		ERROR_CODES.NOT_FOUND,
 	);
 
+const forbidden = () =>
+	new AppError(
+		httpStatus.FORBIDDEN,
+		MESSAGES.COMMON.FORBIDDEN,
+		ERROR_CODES.FORBIDDEN,
+	);
+
+// Resolve the project behind taskId/commentId and verify access for non-admins:
+// staff and clients must be members of that project; clients also need a CLIENT workspace.
 const assertTargetAccessible = async (
 	user: IAttachmentUser,
 	organizationId: string,
@@ -65,6 +73,8 @@ const assertTargetAccessible = async (
 	commentId?: string,
 ) => {
 	const isClient = CLIENT_ORG_ROLES.includes(user.role);
+	const isAdmin = ADMIN_ROLES.includes(user.role);
+	let projectId: string | null = null;
 
 	if (taskId) {
 		const task = await prisma.task.findFirst({
@@ -76,13 +86,16 @@ const assertTargetAccessible = async (
 					deletedAt: null,
 					...(isClient && {
 						workspace: { type: WorkspaceType.CLIENT },
+					}),
+					...(!isAdmin && {
 						members: { some: { userId: user.id } },
 					}),
 				},
 			},
-			select: { id: true },
+			select: { projectId: true },
 		});
 		if (!task) throw notFound();
+		projectId = task.projectId;
 	}
 
 	if (commentId) {
@@ -91,12 +104,30 @@ const assertTargetAccessible = async (
 				id: commentId,
 				organizationId,
 				deletedAt: null,
-				...(isClient && { visibility: CommentVisibility.CLIENT_VISIBLE }),
+				...(isClient && {
+					visibility: CommentVisibility.CLIENT_VISIBLE,
+				}),
+				project: {
+					deletedAt: null,
+					...(isClient && {
+						workspace: { type: WorkspaceType.CLIENT },
+					}),
+					...(!isAdmin && {
+						members: { some: { userId: user.id } },
+					}),
+				},
 			},
-			select: { id: true },
+			select: { projectId: true },
 		});
 		if (!comment) throw notFound();
+		if (projectId && comment.projectId && comment.projectId !== projectId) {
+			throw notFound();
+		}
+		projectId = comment.projectId ?? projectId;
 	}
+
+	if (!projectId) throw notFound();
+	return projectId;
 };
 
 const uploadAttachment = async (
@@ -105,6 +136,10 @@ const uploadAttachment = async (
 	payload: ICreateAttachmentPayload,
 	file?: Express.Multer.File,
 ) => {
+	if (user.role === "CLIENT_VIEWER") {
+		throw forbidden();
+	}
+
 	if (!file) {
 		throw new AppError(
 			httpStatus.BAD_REQUEST,
@@ -133,6 +168,7 @@ const uploadAttachment = async (
 			publicId: uploaded.public_id,
 			mimeType: file.mimetype,
 			size: BigInt(file.size),
+			visibility: payload.visibility ?? CommentVisibility.INTERNAL,
 		},
 		select: attachmentSelect,
 	});
@@ -158,6 +194,7 @@ const getAttachments = async (
 		...(query.taskId && { taskId: query.taskId }),
 		...(query.commentId && { commentId: query.commentId }),
 		...(isClient && {
+			visibility: CommentVisibility.CLIENT_VISIBLE,
 			OR: [
 				{ commentId: null },
 				{ comment: { visibility: CommentVisibility.CLIENT_VISIBLE } },
@@ -194,7 +231,13 @@ const deleteAttachment = async (
 ) => {
 	const attachment = await prisma.attachment.findFirst({
 		where: { id: attachmentId, organizationId },
-		select: { id: true, uploadedBy: true, publicId: true },
+		select: {
+			id: true,
+			uploadedBy: true,
+			publicId: true,
+			mimeType: true,
+			fileUrl: true,
+		},
 	});
 	if (!attachment) throw notFound();
 
@@ -202,16 +245,16 @@ const deleteAttachment = async (
 		attachment.uploadedBy !== user.id &&
 		!MANAGER_ROLES.includes(user.role)
 	) {
-		throw new AppError(
-			httpStatus.FORBIDDEN,
-			MESSAGES.COMMON.FORBIDDEN,
-			ERROR_CODES.FORBIDDEN,
-		);
+		throw forbidden();
 	}
 
 	if (attachment.publicId) {
 		try {
-			await deletePreviousImage(attachment.publicId);
+			const resourceType = resolveCloudinaryResourceType(
+				attachment.mimeType,
+				attachment.fileUrl,
+			);
+			await deletePreviousImage(attachment.publicId, resourceType);
 		} catch (error) {
 			logger.warn(
 				`Failed to delete Cloudinary asset ${attachment.publicId}:`,

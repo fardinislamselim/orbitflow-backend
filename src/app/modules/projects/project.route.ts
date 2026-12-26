@@ -103,10 +103,10 @@ router.delete(
 // POST /tasks/:taskId/dependencies and DELETE /dependencies/:dependencyId
 const dependencyRouter = Router();
 
-dependencyRouter.use(authGuard(), tenantGuard);
-
 dependencyRouter.post(
 	"/tasks/:taskId/dependencies",
+	authGuard(),
+	tenantGuard,
 	rbacGuard(...MANAGER_ROLES),
 	validateRequest(AddTaskDependencyValidationZodSchema),
 	ProjectController.addTaskDependency,
@@ -114,6 +114,8 @@ dependencyRouter.post(
 
 dependencyRouter.delete(
 	"/dependencies/:dependencyId",
+	authGuard(),
+	tenantGuard,
 	rbacGuard(...MANAGER_ROLES),
 	validateRequest(TaskDependencyIdValidationZodSchema),
 	ProjectController.removeTaskDependency,

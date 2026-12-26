@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import logger from "@/app/lib/logger";
 import prisma from "@/app/lib/prisma";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { sentEmail } from "@/app/utils/sentEmail";
 import {
@@ -32,16 +33,40 @@ const workspaceSelect = {
 	description: true,
 	monthlyRetainerHours: true,
 	isArchived: true,
-	settings: true,
 	createdAt: true,
 	updatedAt: true,
 	_count: {
 		select: {
 			members: true,
-			projects: true,
+			projects: { where: { deletedAt: null } },
 		},
 	},
 } satisfies Prisma.WorkspaceSelect;
+
+// People who only see their own projects must not learn how many others exist.
+const workspaceSelectFor = (user: IWorkspaceUser) => {
+	const seesAllProjects =
+		user.isSuperAdmin ||
+		user.orgRole === OrganizationRole.ORG_ADMIN ||
+		user.orgRole === OrganizationRole.PROJECT_MANAGER;
+
+	return {
+		...workspaceSelect,
+		_count: {
+			select: {
+				members: true,
+				projects: {
+					where: {
+						deletedAt: null,
+						...(seesAllProjects
+							? {}
+							: { members: { some: { userId: user.id } } }),
+					},
+				},
+			},
+		},
+	} satisfies Prisma.WorkspaceSelect;
+};
 
 const toSlug = (value: string): string => {
 	const slug = value
@@ -201,7 +226,7 @@ export const listWorkspaces = async (
 	return prisma.workspace.findMany({
 		where,
 		orderBy: { createdAt: "desc" },
-		select: workspaceSelect,
+		select: workspaceSelectFor(user),
 	});
 };
 
@@ -217,7 +242,7 @@ export const getWorkspaceById = async (
 			...buildWorkspaceVisibilityWhere(user),
 		},
 		select: {
-			...workspaceSelect,
+			...workspaceSelectFor(user),
 			members: {
 				orderBy: { createdAt: "asc" },
 				select: {
@@ -257,6 +282,38 @@ export const updateWorkspace = async (
 	const effectiveType = input.type ?? workspace.type;
 
 	if (
+		workspace.type === WorkspaceType.CLIENT &&
+		effectiveType === WorkspaceType.INTERNAL
+	) {
+		const clientMembersCount = await prisma.workspaceMember.count({
+			where: {
+				workspaceId,
+				user: {
+					organizationMembers: {
+						some: {
+							organizationId,
+							role: {
+								in: [
+									OrganizationRole.CLIENT_APPROVER,
+									OrganizationRole.CLIENT_VIEWER,
+								],
+							},
+						},
+					},
+				},
+			},
+		});
+
+		if (clientMembersCount > 0) {
+			throw new AppError(
+				httpStatus.CONFLICT,
+				"Remove client members before converting this workspace to INTERNAL.",
+				ERROR_CODES.FORBIDDEN,
+			);
+		}
+	}
+
+	if (
 		input.monthlyRetainerHours !== undefined &&
 		input.monthlyRetainerHours !== null &&
 		effectiveType !== WorkspaceType.CLIENT
@@ -294,6 +351,7 @@ export const assignWorkspaceMember = async (
 	organizationId: string,
 	workspaceId: string,
 	input: AssignWorkspaceUserInput,
+	actor?: { id: string; name?: string },
 ) => {
 	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
@@ -372,6 +430,22 @@ export const assignWorkspaceMember = async (
 		workspace.organization.name,
 	);
 
+	try {
+		const actorLabel = actor?.name ? ` by ${actor.name}` : "";
+		await NotificationServices.createAndEmitNotifications({
+			organizationId,
+			recipientIds: [input.userId],
+			actorId: actor?.id ?? null,
+			type: "WORKSPACE_MEMBER_ADDED",
+			title: "Added to workspace",
+			message: `You were added to ${workspace.name}${actorLabel}.`,
+			entityType: "WORKSPACE",
+			entityId: workspaceId,
+		});
+	} catch (error) {
+		logger.warn("Failed to notify added workspace member:", error);
+	}
+
 	return membership;
 };
 
@@ -379,23 +453,46 @@ export const removeWorkspaceMember = async (
 	organizationId: string,
 	workspaceId: string,
 	targetUserId: string,
+	actorId?: string,
 ) => {
-	await findWorkspaceInOrg(organizationId, workspaceId);
+	const workspace = await findWorkspaceInOrg(organizationId, workspaceId);
 
-	const removed = await prisma.workspaceMember.deleteMany({
-		where: {
-			workspaceId,
-			organizationId,
-			userId: targetUserId,
-		},
+	// leaving the workspace also ends access to every project inside it
+	await prisma.$transaction(async (tx) => {
+		const removed = await tx.workspaceMember.deleteMany({
+			where: {
+				workspaceId,
+				organizationId,
+				userId: targetUserId,
+			},
+		});
+		if (removed.count === 0) {
+			throw new AppError(
+				httpStatus.NOT_FOUND,
+				"Workspace member not found.",
+				ERROR_CODES.NOT_FOUND,
+			);
+		}
+
+		await tx.projectMember.deleteMany({
+			where: {
+				userId: targetUserId,
+				project: { workspaceId, organizationId },
+			},
+		});
 	});
-	if (removed.count === 0) {
-		throw new AppError(
-			httpStatus.NOT_FOUND,
-			"Workspace member not found.",
-			ERROR_CODES.NOT_FOUND,
-		);
-	}
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [targetUserId],
+		actorId: actorId ?? null,
+		type: "WORKSPACE_MEMBER_REMOVED",
+		title: "Removed from workspace",
+		message: `You were removed from ${workspace.name}.`,
+		entityType: "WORKSPACE",
+		entityId: workspaceId,
+		link: `/workspaces/${workspaceId}`,
+	});
 
 	return { workspaceId, userId: targetUserId };
 };

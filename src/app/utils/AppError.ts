@@ -12,7 +12,7 @@ const getDefaultErrorCode = (statusCode: number): ErrorCode => {
 		case 404:
 			return ERROR_CODES.NOT_FOUND;
 		case 409:
-			return ERROR_CODES.VERSION_CONFLICT;
+			return ERROR_CODES.DUPLICATE_ENTRY;
 		case 429:
 			return ERROR_CODES.RATE_LIMIT_EXCEEDED;
 		default:

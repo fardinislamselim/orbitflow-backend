@@ -4,6 +4,27 @@ import cloudinary from "../lib/cloudinary.js";
 import AppError from "./AppError.js";
 import { ERROR_CODES } from "../constants/errorCodes.js";
 
+export type CloudinaryResourceType = "image" | "video" | "raw";
+
+export const resolveCloudinaryResourceType = (
+	mimeType?: string | null,
+	fileUrl?: string | null,
+): CloudinaryResourceType => {
+	if (mimeType?.startsWith("video/") || fileUrl?.includes("/video/upload/")) {
+		return "video";
+	}
+	if (
+		mimeType?.startsWith("image/") ||
+		fileUrl?.includes("/image/upload/")
+	) {
+		return "image";
+	}
+	if (mimeType === "application/pdf" || fileUrl?.includes("/raw/upload/")) {
+		return "raw";
+	}
+	return "image";
+};
+
 export const uploadCloudinary = async (buffer: Buffer) => {
 	const cloudinaryResult = await new Promise<UploadApiResponse>(
 		(resolve, reject) => {
@@ -29,6 +50,11 @@ export const uploadCloudinary = async (buffer: Buffer) => {
 	return cloudinaryResult;
 };
 
-export const deletePreviousImage = async (publicId: string) => {
-	await cloudinary.uploader.destroy(publicId);
+export const deletePreviousImage = async (
+	publicId: string,
+	resourceType: CloudinaryResourceType = "image",
+) => {
+	await cloudinary.uploader.destroy(publicId, {
+		resource_type: resourceType,
+	});
 };

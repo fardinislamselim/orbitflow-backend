@@ -1,9 +1,13 @@
 import { z } from "zod";
+import { CommentVisibility } from "@/generated/prisma/enums";
 
 export const CreateAttachmentBodyZodSchema = z
 	.object({
 		taskId: z.uuid().optional(),
 		commentId: z.uuid().optional(),
+		visibility: z
+			.enum([CommentVisibility.INTERNAL, CommentVisibility.CLIENT_VISIBLE])
+			.default(CommentVisibility.INTERNAL),
 	})
 	.strict()
 	.refine((data) => Boolean(data.taskId || data.commentId), {

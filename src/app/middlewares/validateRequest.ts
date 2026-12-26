@@ -9,12 +9,15 @@ const validateRequest = (schema: ZodType) => {
 		next: NextFunction,
 	): Promise<void> => {
 		try {
-			await schema.parseAsync({
+			const parsed = (await schema.parseAsync({
 				body: req.body,
 				query: req.query,
 				params: req.params,
 				cookies: req.cookies,
-			});
+			})) as { body?: unknown };
+			if (parsed.body !== undefined) {
+				req.body = parsed.body;
+			}
 			next();
 		} catch (error) {
 			next(error);

@@ -4,7 +4,11 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import AppError from "@/app/utils/AppError";
 import type { Prisma } from "@/generated/prisma/client";
-import { TaskStatus } from "@/generated/prisma/enums";
+import {
+	type OrganizationRole,
+	TaskStatus,
+	WorkspaceType,
+} from "@/generated/prisma/enums";
 import type {
 	ICreateColumnPayload,
 	IDefaultColumn,
@@ -12,6 +16,34 @@ import type {
 	IStoredColumn,
 	IUpdateColumnPayload,
 } from "./column.interface";
+
+interface IColumnUser {
+	id: string;
+	role: OrganizationRole;
+}
+
+const CLIENT_ORG_ROLES: OrganizationRole[] = [
+	"CLIENT_APPROVER",
+	"CLIENT_VIEWER",
+];
+
+const buildProjectVisibilityScope = (
+	user?: IColumnUser,
+): Prisma.ProjectWhereInput => {
+	if (!user) return {};
+	if (CLIENT_ORG_ROLES.includes(user.role)) {
+		return {
+			workspace: { type: WorkspaceType.CLIENT },
+			members: { some: { userId: user.id } },
+		};
+	}
+	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
+		return {
+			members: { some: { userId: user.id } },
+		};
+	}
+	return {};
+};
 
 // 6 standard Kanban columns aligned with TaskStatus enum
 const DEFAULT_COLUMNS: IDefaultColumn[] = [
@@ -114,9 +146,15 @@ const saveProjectColumnsToSettings = async (
 const findActiveProjectWithWorkspace = (
 	organizationId: string,
 	projectId: string,
+	user?: IColumnUser,
 ) =>
 	prisma.project.findFirst({
-		where: { id: projectId, organizationId, deletedAt: null },
+		where: {
+			id: projectId,
+			organizationId,
+			deletedAt: null,
+			...buildProjectVisibilityScope(user),
+		},
 		select: {
 			id: true,
 			workspaceId: true,
@@ -124,7 +162,13 @@ const findActiveProjectWithWorkspace = (
 		},
 	});
 
-// Called inside the project create transaction to seed 6 default columns
+// Columns live in the workspace settings JSON, so writers must take turns.
+// Take this lock before inserting a project: the insert puts its own lock on the
+// workspace row, and two transactions upgrading that lock would deadlock.
+const lockWorkspace = (tx: Prisma.TransactionClient, workspaceId: string) =>
+	tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+
+// Called inside the project create transaction (after lockWorkspace) to seed 6 default columns
 const createDefaultColumns = async (
 	tx: Prisma.TransactionClient,
 	organizationId: string,
@@ -161,10 +205,15 @@ const createDefaultColumns = async (
 	return columns;
 };
 
-const getColumns = async (organizationId: string, projectId: string) => {
+const getColumns = async (
+	organizationId: string,
+	projectId: string,
+	user?: IColumnUser,
+) => {
 	const project = await findActiveProjectWithWorkspace(
 		organizationId,
 		projectId,
+		user,
 	);
 	if (!project) throw notFound();
 
@@ -192,20 +241,32 @@ const createColumn = async (
 	organizationId: string,
 	projectId: string,
 	payload: ICreateColumnPayload,
+	user?: IColumnUser,
 ) => {
 	return prisma.$transaction(async (tx) => {
 		const project = await tx.project.findFirst({
-			where: { id: projectId, organizationId, deletedAt: null },
+			where: {
+				id: projectId,
+				organizationId,
+				deletedAt: null,
+				...buildProjectVisibilityScope(user),
+			},
 			select: {
 				id: true,
 				workspaceId: true,
-				workspace: { select: { settings: true } },
 			},
 		});
 		if (!project) throw notFound();
 
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${project.workspaceId}::uuid FOR UPDATE`;
+		const workspace = await tx.workspace.findUnique({
+			where: { id: project.workspaceId },
+			select: { settings: true },
+		});
+		const workspaceSettings = workspace?.settings ?? {};
+
 		const columns = getProjectColumnsFromSettings(
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 		);
 
@@ -247,7 +308,7 @@ const createColumn = async (
 		await saveProjectColumnsToSettings(
 			tx,
 			project.workspaceId,
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 			updated,
 		);
@@ -260,12 +321,14 @@ const updateColumn = async (
 	organizationId: string,
 	columnId: string,
 	payload: IUpdateColumnPayload,
+	_user?: IColumnUser,
 ) => {
 	if (!Object.keys(payload).length) {
 		throw invalidField("body", "provide at least one field to update");
 	}
 
 	return prisma.$transaction(async (tx) => {
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE organization_id = ${organizationId}::uuid FOR UPDATE`;
 		const workspaces = await tx.workspace.findMany({
 			where: { organizationId },
 			select: { id: true, settings: true },
@@ -335,20 +398,32 @@ const reorderColumns = async (
 	organizationId: string,
 	projectId: string,
 	payload: IReorderColumnsPayload,
+	user?: IColumnUser,
 ) => {
 	return prisma.$transaction(async (tx) => {
 		const project = await tx.project.findFirst({
-			where: { id: projectId, organizationId, deletedAt: null },
+			where: {
+				id: projectId,
+				organizationId,
+				deletedAt: null,
+				...buildProjectVisibilityScope(user),
+			},
 			select: {
 				id: true,
 				workspaceId: true,
-				workspace: { select: { settings: true } },
 			},
 		});
 		if (!project) throw notFound();
 
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${project.workspaceId}::uuid FOR UPDATE`;
+		const workspace = await tx.workspace.findUnique({
+			where: { id: project.workspaceId },
+			select: { settings: true },
+		});
+		const workspaceSettings = workspace?.settings ?? {};
+
 		const current = getProjectColumnsFromSettings(
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 		);
 		const currentMap = new Map(current.map((c) => [c.id, c]));
@@ -373,7 +448,7 @@ const reorderColumns = async (
 		await saveProjectColumnsToSettings(
 			tx,
 			project.workspaceId,
-			project.workspace.settings,
+			workspaceSettings,
 			projectId,
 			reordered,
 		);
@@ -382,8 +457,13 @@ const reorderColumns = async (
 	});
 };
 
-const deleteColumn = async (organizationId: string, columnId: string) => {
+const deleteColumn = async (
+	organizationId: string,
+	columnId: string,
+	_user?: IColumnUser,
+) => {
 	return prisma.$transaction(async (tx) => {
+		await tx.$queryRaw`SELECT id FROM workspaces WHERE organization_id = ${organizationId}::uuid FOR UPDATE`;
 		const workspaces = await tx.workspace.findMany({
 			where: { organizationId },
 			select: { id: true, settings: true },
@@ -409,23 +489,13 @@ const deleteColumn = async (organizationId: string, columnId: string) => {
 				});
 				if (!project) throw notFound();
 
-				// Block deletion if tasks exist in this column's status
-				if (target.statusKey) {
-					const taskCount = await tx.task.count({
-						where: {
-							projectId,
-							organizationId,
-							status: target.statusKey,
-							deletedAt: null,
-						},
-					});
-					if (taskCount > 0) {
-						throw invalidField(
-							"columnId",
-							`move the ${taskCount} task(s) out of this column first`,
-							httpStatus.CONFLICT,
-						);
-					}
+				// Tasks are placed by status, so a default column is the only home for its status
+				if (target.isDefault || target.statusKey) {
+					throw invalidField(
+						"columnId",
+						"default columns cannot be deleted",
+						httpStatus.CONFLICT,
+					);
 				}
 
 				const remaining = cols
@@ -450,6 +520,7 @@ const deleteColumn = async (organizationId: string, columnId: string) => {
 };
 
 export const ColumnServices = {
+	lockWorkspace,
 	createDefaultColumns,
 	getColumns,
 	createColumn,

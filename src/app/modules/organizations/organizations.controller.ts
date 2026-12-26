@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { MESSAGES } from "@/app/constants";
 import catchAsync from "@/app/utils/catchAsync";
 import sendResponse from "@/app/utils/sendResponse";
+import { PlatformRole } from "@/generated/prisma/enums";
 import { organizationsServices } from "./organizations.service";
 
 const createOrganization = catchAsync(async (req: Request, res: Response) => {
@@ -37,6 +38,7 @@ const getMyOrganizations = catchAsync(async (req: Request, res: Response) => {
 const getOrganizationById = catchAsync(async (req: Request, res: Response) => {
 	const organization = await organizationsServices.getOrganizationById(
 		req.organizationId!,
+		req.orgRole,
 	);
 
 	sendResponse(res, {
@@ -69,6 +71,11 @@ const updateMemberRole = catchAsync(async (req: Request, res: Response) => {
 		req.organizationId!,
 		userId,
 		req.body.role,
+		{
+			userId: req.user!.id,
+			role: req.orgRole,
+			isSuperAdmin: req.user!.role === PlatformRole.SUPER_ADMIN,
+		},
 	);
 
 	sendResponse(res, {
@@ -85,6 +92,11 @@ const removeOrganizationMember = catchAsync(
 		const membership = await organizationsServices.removeOrganizationMember(
 			req.organizationId!,
 			userId,
+			{
+				userId: req.user!.id,
+				role: req.orgRole,
+				isSuperAdmin: req.user!.role === PlatformRole.SUPER_ADMIN,
+			},
 		);
 
 		sendResponse(res, {

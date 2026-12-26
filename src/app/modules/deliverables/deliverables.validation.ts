@@ -9,13 +9,28 @@ const deliverableStatusEnum = z.enum([
 	"CHANGES_REQUESTED",
 ]);
 
+const httpsUrlSchema = z
+	.string()
+	.url()
+	.refine(
+		(val) => {
+			try {
+				return new URL(val).protocol === "https:";
+			} catch {
+				return false;
+			}
+		},
+		{ message: "Only HTTPS URLs are allowed." },
+	)
+	.optional();
+
 export const SubmitDeliverableBodyZodSchema = z
 	.object({
 		projectId: z.uuid(),
 		title: z.string().trim().min(1).max(200),
 		description: z.string().trim().max(5000).optional(),
 		changeNote: z.string().trim().max(2000).optional(),
-		fileUrl: z.string().url().optional(),
+		fileUrl: httpsUrlSchema,
 		fileName: z.string().trim().min(1).max(255).optional(),
 	})
 	.strict();
@@ -23,7 +38,7 @@ export const SubmitDeliverableBodyZodSchema = z
 export const UploadDeliverableVersionBodyZodSchema = z
 	.object({
 		changeNote: z.string().trim().max(2000).optional(),
-		fileUrl: z.string().url().optional(),
+		fileUrl: httpsUrlSchema,
 		fileName: z.string().trim().min(1).max(255).optional(),
 	})
 	.strict();

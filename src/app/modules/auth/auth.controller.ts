@@ -32,8 +32,28 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const setPassword = catchAsync(async (req: Request, res: Response) => {
+	const result = await authServices.setPassword(req.body);
+
+	setAuthCookie(res, result.tokens);
+
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Password set successfully.",
+		data: {
+			accessToken: result.tokens.accessToken,
+			refreshToken: result.tokens.refreshToken,
+			user: result.user,
+		},
+	});
+});
+
 const login = catchAsync(async (req: Request, res: Response) => {
-	const result = await authServices.login(req.body);
+	const result = await authServices.login(
+		req.body,
+		req.ip ?? req.socket.remoteAddress ?? "unknown",
+	);
 
 	setAuthCookie(res, result.tokens);
 
@@ -70,6 +90,7 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 	const token = req.cookies?.refreshToken || req.body?.refreshToken;
 
 	if (!token) {
+		clearAuthCookie(res);
 		throw new AppError(
 			httpStatus.UNAUTHORIZED,
 			MESSAGES.AUTH.UNAUTHENTICATED,
@@ -77,19 +98,24 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 		);
 	}
 
-	const result = await authServices.refreshToken(token);
+	try {
+		const result = await authServices.refreshToken(token);
 
-	setAuthCookie(res, result.tokens);
+		setAuthCookie(res, result.tokens);
 
-	sendResponse(res, {
-		statusCode: httpStatus.OK,
-		success: true,
-		message: MESSAGES.AUTH.TOKEN_REFRESHED,
-		data: {
-			accessToken: result.tokens.accessToken,
-			refreshToken: result.tokens.refreshToken,
-		},
-	});
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: MESSAGES.AUTH.TOKEN_REFRESHED,
+			data: {
+				accessToken: result.tokens.accessToken,
+				refreshToken: result.tokens.refreshToken,
+			},
+		});
+	} catch (error) {
+		clearAuthCookie(res);
+		throw error;
+	}
 });
 
 const forgotPassword = catchAsync(async (req: Request, res: Response) => {
@@ -179,6 +205,7 @@ const logout = catchAsync(async (req: Request, res: Response) => {
 export const authControllers = {
 	register,
 	verifyEmail,
+	setPassword,
 	forgotPassword,
 	verifyResetOtp,
 	resetPassword,

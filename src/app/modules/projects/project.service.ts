@@ -3,6 +3,7 @@ import { ERROR_CODES, MESSAGES } from "@/app/constants";
 import prisma from "@/app/lib/prisma";
 import { ActivityLogServices } from "@/app/modules/activity-logs/activity-logs.service";
 import { ColumnServices } from "@/app/modules/columns/column.service";
+import { NotificationServices } from "@/app/modules/notifications/notifications.service";
 import AppError from "@/app/utils/AppError";
 import { Prisma } from "@/generated/prisma/client";
 import {
@@ -20,6 +21,7 @@ import type {
 	IUpdateProjectMemberPayload,
 	IUpdateProjectPayload,
 } from "./project.interface";
+import { startOfToday } from "./project.utils";
 
 const CLIENT_ORG_ROLES: OrganizationRole[] = [
 	"CLIENT_APPROVER",
@@ -123,7 +125,7 @@ const buildVisibilityScope = (user: IAuthUser): Prisma.ProjectWhereInput => {
 			members: { some: { userId: user.id } },
 		};
 	}
-	if (user.role === "TEAM_MEMBER") {
+	if (user.role === "TEAM_MEMBER" || user.role === "ORG_MEMBER") {
 		return {
 			members: { some: { userId: user.id } },
 		};
@@ -143,7 +145,7 @@ const findActiveProject = (
 			deletedAt: null,
 			...(user ? buildVisibilityScope(user) : {}),
 		},
-		select: { id: true, startDate: true, dueDate: true },
+		select: { id: true, name: true, startDate: true, dueDate: true },
 	});
 
 const createProject = async (
@@ -162,6 +164,7 @@ const createProject = async (
 	assertDateOrder(startDate, dueDate);
 
 	const created = await prisma.$transaction(async (tx) => {
+		await ColumnServices.lockWorkspace(tx, workspace.id);
 		const project = await tx.project.create({
 			data: {
 				organizationId,
@@ -200,6 +203,44 @@ const createProject = async (
 			workspaceId: workspace.id,
 			status: created.status,
 		},
+	});
+
+	// a new project has no clients yet, and its name must not reach other projects' clients
+	const [wsMembers, orgAdmins] = await Promise.all([
+		prisma.workspaceMember.findMany({
+			where: {
+				workspaceId: workspace.id,
+				user: {
+					organizationMembers: {
+						some: {
+							organizationId,
+							status: "ACTIVE",
+							role: { notIn: CLIENT_ORG_ROLES },
+						},
+					},
+				},
+			},
+			select: { userId: true },
+		}),
+		prisma.organizationMember.findMany({
+			where: { organizationId, role: "ORG_ADMIN", status: "ACTIVE" },
+			select: { userId: true },
+		}),
+	]);
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [
+			...wsMembers.map((m) => m.userId),
+			...orgAdmins.map((a) => a.userId),
+		],
+		actorId: user.id,
+		type: "PROJECT_CREATED",
+		title: "New project created",
+		message: `Project "${created.name}" was created.`,
+		entityType: "PROJECT",
+		entityId: created.id,
+		link: `/projects/${created.id}`,
 	});
 
 	return created;
@@ -277,7 +318,7 @@ const getProjectById = async (
 			where: {
 				...taskWhere,
 				status: { not: "DONE" },
-				dueDate: { lt: new Date() },
+				dueDate: { lt: startOfToday() },
 			},
 		}),
 		ColumnServices.getColumns(organizationId, projectId),
@@ -370,6 +411,23 @@ const updateProject = async (
 		},
 	});
 
+	const projectMembers = await prisma.projectMember.findMany({
+		where: { projectId: updated.id },
+		select: { userId: true },
+	});
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: projectMembers.map((m) => m.userId),
+		actorId: actorId ?? null,
+		type: "PROJECT_UPDATED",
+		title: "Project updated",
+		message: `Project "${updated.name}" was updated (${updated.status}).`,
+		entityType: "PROJECT",
+		entityId: updated.id,
+		link: `/projects/${updated.id}`,
+	});
+
 	return updated;
 };
 
@@ -451,6 +509,18 @@ const addProjectMember = async (
 		},
 	});
 
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [payload.userId],
+		actorId: actorId ?? null,
+		type: "PROJECT_MEMBER_ADDED",
+		title: "Added to project",
+		message: `You were added to "${project.name}" as ${payload.role}.`,
+		entityType: "PROJECT",
+		entityId: projectId,
+		link: `/projects/${projectId}`,
+	});
+
 	return createdMember;
 };
 
@@ -513,6 +583,20 @@ const removeProjectMember = async (
 	memberId: string,
 	actorId?: string,
 ) => {
+	const existingMember = await prisma.projectMember.findFirst({
+		where: {
+			id: memberId,
+			projectId,
+			project: { organizationId, deletedAt: null },
+		},
+		select: {
+			id: true,
+			userId: true,
+			project: { select: { name: true } },
+		},
+	});
+	if (!existingMember) throw notFound();
+
 	const removed = await prisma.projectMember.deleteMany({
 		where: {
 			id: memberId,
@@ -530,6 +614,18 @@ const removeProjectMember = async (
 		entityType: "PROJECT_MEMBER",
 		entityId: memberId,
 		description: "Removed member from project",
+	});
+
+	await NotificationServices.notifyMany({
+		organizationId,
+		recipientIds: [existingMember.userId],
+		actorId: actorId ?? null,
+		type: "PROJECT_MEMBER_REMOVED",
+		title: "Removed from project",
+		message: `You were removed from "${existingMember.project.name}".`,
+		entityType: "PROJECT",
+		entityId: projectId,
+		link: `/projects/${projectId}`,
 	});
 
 	return { id: memberId };
@@ -583,14 +679,14 @@ const getProjectTimeline = async (
 		},
 	});
 
-	const now = new Date();
+	const today = startOfToday();
 
 	return {
 		project,
 		tasks: tasks.map(({ dependencies, ...task }) => ({
 			...task,
 			isOverdue:
-				task.status !== "DONE" && Boolean(task.dueDate && task.dueDate < now),
+				task.status !== "DONE" && Boolean(task.dueDate && task.dueDate < today),
 			// blocked while anything it waits on is still open
 			isBlocked: dependencies.some(
 				(dependency) => dependency.dependsOnTask.status !== "DONE",

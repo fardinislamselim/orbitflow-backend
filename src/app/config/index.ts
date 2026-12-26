@@ -4,6 +4,14 @@ import path from "path";
 
 dotenv.config({ path: path.join(process.cwd(), ".env") });
 
+function required(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
 interface Config {
   port: number;
   nodeEnv: string;
@@ -41,6 +49,12 @@ interface Config {
     apiKey: string;
     apiSecret: string;
   };
+
+  stripe: {
+    secretKey: string;
+    webhookSecret: string;
+    proPriceId: string;
+  };
 }
 
 const config: Config = {
@@ -65,9 +79,9 @@ const config: Config = {
   oAuthClientId: process.env.GOOGLE_CLIENT_ID || "",
 
   jwt: {
-    accessSecret: process.env.JWT_ACCESS_SECRET || "access_secret",
+    accessSecret: required("JWT_ACCESS_SECRET"),
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
-    refreshSecret: process.env.JWT_REFRESH_SECRET || "refresh_secret",
+    refreshSecret: required("JWT_REFRESH_SECRET"),
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
   },
 
@@ -83,6 +97,12 @@ const config: Config = {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
     apiKey: process.env.CLOUDINARY_API_KEY || "",
     apiSecret: process.env.CLOUDINARY_API_SECRET || "",
+  },
+
+  stripe: {
+    secretKey: process.env.STRIPE_SECRET_KEY?.trim() || "",
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || "",
+    proPriceId: process.env.STRIPE_PRO_PRICE_ID?.trim() || "",
   },
 };
 
