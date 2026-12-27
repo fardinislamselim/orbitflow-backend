@@ -10,6 +10,10 @@ import { tasksValidations } from "./tasks.validation";
 const TASK_WRITE_ROLES: OrganizationRole[] = [
 	OrganizationRole.ORG_ADMIN,
 	OrganizationRole.PROJECT_MANAGER,
+];
+const TASK_MEMBER_MOVE_ROLES: OrganizationRole[] = [
+	OrganizationRole.ORG_ADMIN,
+	OrganizationRole.PROJECT_MANAGER,
 	OrganizationRole.TEAM_MEMBER,
 ];
 
@@ -32,7 +36,7 @@ router.get(
 
 router.patch(
 	"/:taskId/move",
-	rbacGuard(...TASK_WRITE_ROLES),
+	rbacGuard(...TASK_MEMBER_MOVE_ROLES),
 	validateRequest(tasksValidations.MoveTaskValidationZodSchema),
 	TaskController.moveTask,
 );
