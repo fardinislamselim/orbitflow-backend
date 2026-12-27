@@ -626,6 +626,7 @@ const moveTask = async (
         status: true,
         position: true,
         version: true,
+        assigneeId: true,
       },
     });
     if (!task) throw notFound();
@@ -636,6 +637,25 @@ const moveTask = async (
         "This task was modified by another teammate. Please refresh and try again.",
         ERROR_CODES.VERSION_CONFLICT,
       );
+    }
+    if (user?.role === "TEAM_MEMBER") {
+      if (task.assigneeId !== user.id) {
+        throw new AppError(
+          httpStatus.FORBIDDEN,
+          "Team members can only submit tasks assigned to them.",
+          ERROR_CODES.FORBIDDEN,
+        );
+      }
+      if (
+        payload.status !== TaskStatus.INTERNAL_REVIEW &&
+        payload.status !== TaskStatus.CLIENT_REVIEW
+      ) {
+        throw new AppError(
+          httpStatus.FORBIDDEN,
+          "Team members can only submit tasks for internal or client review.",
+          ERROR_CODES.FORBIDDEN,
+        );
+      }
     }
 
     const targetSiblings = await tx.task.findMany({

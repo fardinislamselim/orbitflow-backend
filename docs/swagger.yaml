@@ -2672,7 +2672,7 @@ paths:
   /tasks:
     post:
       tags: [Tasks]
-      summary: Create a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Create a task (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2756,7 +2756,7 @@ paths:
   /tasks/{taskId}/move:
     patch:
       tags: [Tasks]
-      summary: Move task across Kanban statuses and positions (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Move task (ORG_ADMIN / PROJECT_MANAGER; TEAM_MEMBER only assigned tasks to INTERNAL_REVIEW / CLIENT_REVIEW)
       security:
         - bearerAuth: []
       parameters:
@@ -2784,7 +2784,7 @@ paths:
   /tasks/{taskId}/subtasks:
     post:
       tags: [Tasks]
-      summary: Create a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Create a subtask (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2812,7 +2812,7 @@ paths:
   /tasks/{taskId}/subtasks/{subtaskId}/toggle:
     patch:
       tags: [Tasks]
-      summary: Toggle subtask completion state (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Toggle subtask completion state (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2840,7 +2840,7 @@ paths:
   /tasks/{taskId}/subtasks/{subtaskId}:
     patch:
       tags: [Tasks]
-      summary: Update a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Update a subtask (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2872,7 +2872,7 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
     delete:
       tags: [Tasks]
-      summary: Delete a subtask (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Delete a subtask (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2920,7 +2920,7 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
     patch:
       tags: [Tasks]
-      summary: Update a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Update a task (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
@@ -2946,7 +2946,7 @@ paths:
                 $ref: '#/components/schemas/ApiSuccessResponse'
     delete:
       tags: [Tasks]
-      summary: Soft-delete a task (ORG_ADMIN / PROJECT_MANAGER / TEAM_MEMBER)
+      summary: Soft-delete a task (ORG_ADMIN / PROJECT_MANAGER)
       security:
         - bearerAuth: []
       parameters:
