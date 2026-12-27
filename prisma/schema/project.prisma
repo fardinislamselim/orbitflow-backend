@@ -22,6 +22,8 @@ model Project {
   comments        Comment[]
   automationRules AutomationRule[]
   activityLogs    ActivityLog[]
+  aiUsageLogs     AiUsageLog[]
+  weeklyReports   WeeklyProgressReport[]
 
   @@unique([id, organizationId], name: "projects_id_org_unique", map: "projects_id_org_unique")
   @@map("projects")

@@ -55,6 +55,11 @@ interface Config {
     webhookSecret: string;
     proPriceId: string;
   };
+
+  geminiApiKey: string;
+  geminiModel: string;
+  aiTokenLimitFree: number;
+  aiTokenLimitPro: number;
 }
 
 const config: Config = {
@@ -104,6 +109,12 @@ const config: Config = {
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || "",
     proPriceId: process.env.STRIPE_PRO_PRICE_ID?.trim() || "",
   },
+
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
+  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
+  aiTokenLimitFree: Number(process.env.AI_TOKEN_LIMIT_FREE) || 25_000,
+  aiTokenLimitPro: Number(process.env.AI_TOKEN_LIMIT_PRO) || 250_000,
+  
 };
 
 export default config;

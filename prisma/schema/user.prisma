@@ -32,6 +32,9 @@ model User {
   activityLogs         ActivityLog[]
   notifications        Notification[]       @relation("NotificationUser")
   actedNotifications   Notification[]       @relation("NotificationActor")
+  aiUsageLogs          AiUsageLog[]
+  generatedReports     WeeklyProgressReport[] @relation("WeeklyReportGeneratedBy")
+  approvedReports      WeeklyProgressReport[] @relation("WeeklyReportApprovedBy")
 
   @@map("users")
 }

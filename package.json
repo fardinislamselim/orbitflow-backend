@@ -9,6 +9,7 @@
     "start": "tsx src/server.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:seed": "prisma db seed",
     "prisma:studio": "prisma studio",
     "format:check": "npx @biomejs/biome format ./src",
     "format:fix": "npx @biomejs/biome format --write ./src",
@@ -20,6 +21,9 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@langchain/core": "^1.5.7",
+    "@langchain/google-genai": "^2.3.12",
+    "@langchain/langgraph": "^1.8.2",
     "@neon/config": "^1.18.1",
     "@neon/env": "^2.1.30",
     "@prisma/adapter-pg": "^7.10.1",

@@ -1,0 +1,49 @@
+model AiUsageLog {
+  id               String        @id @default(uuid()) @db.Uuid
+  organizationId   String        @map("organization_id") @db.Uuid
+  userId           String        @map("user_id") @db.Uuid
+  projectId        String?       @map("project_id") @db.Uuid
+  feature          AiFeatureType
+  model            String        @db.VarChar(120)
+  promptTokens     Int           @default(0) @map("prompt_tokens")
+  completionTokens Int           @default(0) @map("completion_tokens")
+  totalTokens      Int           @default(0) @map("total_tokens")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt], map: "ai_usage_logs_org_created_idx")
+  @@index([organizationId, feature, createdAt], map: "ai_usage_logs_org_feature_created_idx")
+  @@map("ai_usage_logs")
+}
+
+model WeeklyProgressReport {
+  id                  String             @id @default(uuid()) @db.Uuid
+  organizationId      String             @map("organization_id") @db.Uuid
+  projectId           String             @map("project_id") @db.Uuid
+  periodStart         DateTime           @map("period_start") @db.Timestamptz(6)
+  periodEnd           DateTime           @map("period_end") @db.Timestamptz(6)
+  title               String             @db.VarChar(255)
+  summary             String             @db.Text
+  completedHighlights Json               @default("[]") @map("completed_highlights") @db.JsonB
+  inProgressItems     Json               @default("[]") @map("in_progress_items") @db.JsonB
+  nextSteps           Json               @default("[]") @map("next_steps") @db.JsonB
+  blockersForClient   Json               @default("[]") @map("blockers_for_client") @db.JsonB
+  status              WeeklyReportStatus @default(DRAFT)
+  generatedById       String             @map("generated_by_id") @db.Uuid
+  approvedById        String?            @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?          @map("approved_at") @db.Timestamptz(6)
+  sentAt              DateTime?          @map("sent_at") @db.Timestamptz(6)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  generatedBy  User         @relation("WeeklyReportGeneratedBy", fields: [generatedById], references: [id], onDelete: Restrict)
+  approvedBy   User?        @relation("WeeklyReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, projectId, createdAt(sort: Desc)], map: "weekly_reports_org_project_created_idx")
+  @@map("weekly_progress_reports")
+}

@@ -229,10 +229,28 @@ const getBillingHistory = async (
   }
 
   const stripe = getStripeClient();
-  const invoices = await stripe.invoices.list({
-    customer: subscription.stripeCustomerId,
-    limit: 100,
-  });
+  let invoices: Awaited<ReturnType<typeof stripe.invoices.list>>;
+  try {
+    invoices = await stripe.invoices.list({
+      customer: subscription.stripeCustomerId,
+      limit: 100,
+    });
+  } catch (err) {
+    const stripeErr = err as { code?: string; statusCode?: number; message?: string };
+    if (
+      stripeErr?.code === "resource_missing" ||
+      stripeErr?.statusCode === 404
+    ) {
+      logger.warn(
+        `Stripe customer not found for billing history (${subscription.stripeCustomerId}); returning empty list.`,
+      );
+      return {
+        data: [] as BillingHistoryItem[],
+        meta: { page, limit, total: 0, totalPages: 1 },
+      };
+    }
+    throw err;
+  }
 
   const items: BillingHistoryItem[] = invoices.data.map((inv) => ({
     id: inv.id,

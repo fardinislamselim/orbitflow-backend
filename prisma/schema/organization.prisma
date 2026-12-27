@@ -28,6 +28,8 @@ model Organization {
   automationRuns  AutomationRun[]
   activityLogs    ActivityLog[]
   notifications   Notification[]
+  aiUsageLogs     AiUsageLog[]
+  weeklyReports   WeeklyProgressReport[]
 
   @@map("organizations")
 }
