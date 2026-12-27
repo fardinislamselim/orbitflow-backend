@@ -214,11 +214,15 @@ async function main() {
     },
   ];
 
-  await prisma.$transaction(async (tx) => {
-    // Bypass PostgreSQL RLS policies for multi-tenant seeding
-    await tx.$executeRawUnsafe(
-      "SELECT set_config('app.bypass_rls', 'true', true)",
-    );
+  await prisma.$connect();
+  await prisma.$queryRaw`SELECT 1`;
+
+  await prisma.$transaction(
+    async (tx) => {
+      // Bypass PostgreSQL RLS policies for multi-tenant seeding
+      await tx.$executeRawUnsafe(
+        "SELECT set_config('app.bypass_rls', 'true', true)",
+      );
 
     // 1. Users & AuthAccounts
     for (const u of usersSeed) {
@@ -1511,10 +1515,13 @@ async function main() {
         expiresAt: daysFromNow(7),
       },
     });
-  });
+    },
+    { maxWait: 20000, timeout: 120000 },
+  );
 
   // Verify counts (outside transaction? Wait: RLS is enabled on tenant tables, so use a bypass_rls transaction for counting too!)
-  const counts = await prisma.$transaction(async (tx) => {
+  const counts = await prisma.$transaction(
+    async (tx) => {
     await tx.$executeRawUnsafe(
       "SELECT set_config('app.bypass_rls', 'true', true)",
     );
@@ -1547,7 +1554,9 @@ async function main() {
       activityLogs: await tx.activityLog.count(),
       invitations: await tx.invitation.count(),
     };
-  });
+    },
+    { maxWait: 20000, timeout: 120000 },
+  );
 
   console.log("\n✅ OrbitFlow seed completed successfully!");
   console.log("\n📊 Record counts:");
