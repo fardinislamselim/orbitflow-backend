@@ -13,8 +13,16 @@ import routes from "./app/routes";
 
 const app: Application = express();
 
+// Trust Render / reverse-proxy headers (X-Forwarded-Proto, X-Forwarded-For) for secure cookies & rate limiting
+app.set("trust proxy", 1);
+
 const allowedOrigins = Array.from(
-	new Set([config.clientUrl, config.frontendUrl].filter(Boolean)),
+	new Set(
+		[config.clientUrl, config.frontendUrl]
+			.flatMap((val) => (val ? val.split(",") : []))
+			.map((origin) => origin.trim().replace(/\/+$/, ""))
+			.filter(Boolean),
+	),
 );
 
 // Security headers and credentialed CORS for the frontend client
